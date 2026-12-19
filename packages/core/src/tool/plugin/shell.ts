@@ -102,51 +102,50 @@ const baseFields = {
   }),
 }
 
-const checked = (fields: Schema.Struct.Fields) =>
-  Schema.Struct(fields).check(
-    Schema.makeFilter(
-      (input: { readonly command?: string; readonly commands?: ReadonlyArray<string> }) =>
-        (input.command === undefined) !== (input.commands === undefined)
-          ? undefined
-          : "Provide exactly one of `command` or `commands`.",
-      { message: "Provide exactly one of `command` or `commands`." },
-      true,
-    ),
-  )
+const validate = Schema.makeFilter(
+  (input: { readonly command?: string; readonly commands?: ReadonlyArray<string> }) =>
+    (input.command === undefined) !== (input.commands === undefined)
+      ? undefined
+      : "Provide exactly one of `command` or `commands`.",
+  { message: "Provide exactly one of `command` or `commands`." },
+  true,
+)
 
-const input = (wait: boolean, persistent = false) =>
-  checked({
+const input = (wait: boolean, persistent = false) => {
+  const base = Schema.Struct({
     ...baseFields,
     timeout: Schema.optionalKey(NonNegativeInt).annotate({
       description: `Optional timeout in milliseconds. The foreground wait defaults to ${DEFAULT_TIMEOUT_MS} and is capped at ${MAX_TIMEOUT_MS} (10 minutes). After that, the command moves to the background and you will be notified when it finishes. With background: true, an explicit timeout stops the command.`,
     }),
     background: Schema.optionalKey(Schema.Boolean).annotate({ description: backgroundParameter(wait) }),
-    ...(persistent ? ShellPersistent.inputFields : {}),
   })
+  const withMarker = persistent ? Schema.Struct({ ...base.fields, ...ShellPersistent.inputFields }) : base
+  return withMarker.check(validate)
+}
 
 export const Input = input(false)
 
-const CodeModeInput = checked(baseFields)
+const CodeModeInput = Schema.Struct({ ...baseFields }).check(validate)
 
-const CodeModeTimeoutInput = checked({
+const CodeModeTimeoutInput = Schema.Struct({
   ...baseFields,
   timeout: Schema.optionalKey(NonNegativeInt).annotate({
     description: `Stops the command and throws after this many milliseconds (default ${CODEMODE_TIMEOUT_MS}, max ${CODEMODE_MAX_TIMEOUT_MS}).`,
   }),
-})
+}).check(validate)
 
-const CodeModePersistentInput = checked({
+const CodeModePersistentInput = Schema.Struct({
   ...baseFields,
   ...ShellPersistent.inputFields,
-})
+}).check(validate)
 
-const CodeModePersistentTimeoutInput = checked({
+const CodeModePersistentTimeoutInput = Schema.Struct({
   ...baseFields,
   timeout: Schema.optionalKey(NonNegativeInt).annotate({
     description: `Stops the command and throws after this many milliseconds (default ${CODEMODE_TIMEOUT_MS}, max ${CODEMODE_MAX_TIMEOUT_MS}).`,
   }),
   ...ShellPersistent.inputFields,
-})
+}).check(validate)
 
 type RawInput = typeof Input.Type & ShellPersistent.Marker
 type StartInput = Omit<RawInput, "command" | "commands"> & { readonly command: string }
@@ -762,7 +761,7 @@ export const Plugin = {
               ),
             )
             running.set(info.id, { info, stopped, listener, started, timeout: finalTimeout })
-            data = {
+            const result: Data = {
               shellID: info.id,
               command: input.command,
               timeout: finalTimeout.value,
@@ -771,7 +770,8 @@ export const Plugin = {
               automation: context.automation !== undefined,
               timeoutBackgrounds,
             }
-            return data
+            data = result
+            return result
           }).pipe(Effect.onError(() => (listener ? Fiber.interrupt(listener) : Effect.void)))
         }),
       ).pipe(
