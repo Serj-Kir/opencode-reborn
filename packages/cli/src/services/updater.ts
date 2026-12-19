@@ -318,6 +318,7 @@ const make = Effect.gen(function* () {
     if (method === "winget") return wingetPackage
     if (method === "brew")
       return installedFormula && installedFormula !== "opencode" ? `anomalyco/tap/${installedFormula}` : "opencode"
+    if (OPENCODE_ARTIFACT === "cli-node") return "@opencode/cli-node"
     return installedPackage ?? "@opencode/cli"
   }
 
