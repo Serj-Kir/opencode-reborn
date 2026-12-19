@@ -19,7 +19,8 @@ export const registry = {
     "Send a model's promotion from models.dev with it (free, or a share off its price until a day), for the model picker to show what's on offer.",
   model_speeds:
     "Offer a model's faster and slower service tiers (fast, flex…) as speeds of that model: one entry in the model picker with a speed selector, instead of a separate entry per tier such as gpt-5.5-fast.",
-  full_codemode: "Enable the full Code Mode work in progress.",
+  full_codemode:
+    "Enable the full Code Mode work in progress. Off by default because direct native tools batch work in one model turn without a script call per command; opt in with OPENCODE_FLAGS=full_codemode or experimental.full_codemode: true.",
   codemode_wait:
     "Offer the wait tool for background jobs. Requires full Code Mode and explicit opt-in on every channel.",
   subagent_join:
@@ -69,6 +70,7 @@ export const ui: readonly Key[] = ["full_codemode", "mcp_apps", "env_secrets", "
 export const optInOnly: ReadonlySet<Key> = new Set([
   "todo",
   "codemode_wait",
+  "full_codemode",
   "env_secrets",
   "model_speeds",
   "idle_compaction",

@@ -62,6 +62,8 @@ export const header = `# Code Mode
 
 The tools and namespaces below, and \`search\`, cannot be called directly: they only work as JavaScript inside \`execute\`. Every other tool you have is a normal tool call: call it directly, never inside \`execute\`.
 
+Each \`execute\` call is a full model turn: batch what one decision needs into one script, running independent calls with \`Promise.allSettled\` and dependent steps in order.
+
 Tools with signatures below are ready to call on \`tools\` with \`await\`. For any other tool (standalone tools without signatures, or tools in a namespace) call \`search(...)\` first and use the exact \`path\` and \`signature\` it returns, for example \`await tools.github.get_issue({ ... })\`. Search before saying you can't do something. Never guess names or arguments.
 
 - ${searchSignature}`

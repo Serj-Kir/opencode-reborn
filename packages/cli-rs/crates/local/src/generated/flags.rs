@@ -37,6 +37,7 @@ pub const FLAGS: &[&str] = &[
 pub const OPT_IN_ONLY: &[&str] = &[
     "todo",
     "codemode_wait",
+    "full_codemode",
     "env_secrets",
     "model_speeds",
     "idle_compaction",

@@ -67,6 +67,7 @@ const description = (shell?: string, codeMode = false, codeModeTimeout = false, 
   [
     "Execute a shell command and return its output.",
     ...(shell ? [`Commands run on ${OS} using ${shell}.`] : []),
+    "Pass several commands in `commands` to run them sequentially in one call and return their combined output instead of issuing one shell call per command.",
     "Quote file paths containing spaces or special characters.",
     "Prefer dedicated tools over shell commands when possible.",
     "When output is large, the full result is saved to a file and a truncated preview is returned.",
@@ -86,40 +87,74 @@ const description = (shell?: string, codeMode = false, codeModeTimeout = false, 
     "The current session ID is available in the OPENCODE_SESSION_ID environment variable.",
   ].join(" ")
 
-const withPersistent = <Fields extends Schema.Struct.Fields>(base: Schema.Struct<Fields>) =>
-  Schema.Struct({ ...base.fields, ...ShellPersistent.inputFields })
+const baseFields = {
+  command: Schema.optionalKey(Schema.String).annotate({
+    description:
+      "Shell command string to execute. To run several commands in one call without another model turn between them, pass them in `commands` instead.",
+  }),
+  commands: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMinLength(1))).annotate({
+    description:
+      "Several shell commands to run sequentially in one shell invocation, with their combined output returned. Pass instead of `command`. Prefer this over one shell call per command.",
+  }),
+  workdir: Schema.optionalKey(Schema.String).annotate({
+    description:
+      "Working directory to execute the command in. Defaults to the current working directory. When possible, avoid changing directories in the command and set the working directory here instead.",
+  }),
+}
 
-const input = (wait: boolean, persistent = false) => {
-  const base = Schema.Struct({
-    command: Schema.String.annotate({ description: "Shell command string to execute" }),
-    workdir: Schema.optionalKey(Schema.String).annotate({
-      description:
-        "Working directory to execute the command in. Defaults to the current working directory. When possible, avoid changing directories in the command and set the working directory here instead.",
-    }),
+const checked = (fields: Schema.Struct.Fields) =>
+  Schema.Struct(fields).check(
+    Schema.makeFilter(
+      (input: { readonly command?: string; readonly commands?: ReadonlyArray<string> }) =>
+        (input.command === undefined) !== (input.commands === undefined)
+          ? undefined
+          : "Provide exactly one of `command` or `commands`.",
+      { message: "Provide exactly one of `command` or `commands`." },
+      true,
+    ),
+  )
+
+const input = (wait: boolean, persistent = false) =>
+  checked({
+    ...baseFields,
     timeout: Schema.optionalKey(NonNegativeInt).annotate({
       description: `Optional timeout in milliseconds. The foreground wait defaults to ${DEFAULT_TIMEOUT_MS} and is capped at ${MAX_TIMEOUT_MS} (10 minutes). After that, the command moves to the background and you will be notified when it finishes. With background: true, an explicit timeout stops the command.`,
     }),
     background: Schema.optionalKey(Schema.Boolean).annotate({ description: backgroundParameter(wait) }),
+    ...(persistent ? ShellPersistent.inputFields : {}),
   })
-  return persistent ? withPersistent(base) : base
-}
 
 export const Input = input(false)
 
-const CodeModeInput = Schema.Struct(Struct.omit(Input.fields, ["timeout", "background"]))
+const CodeModeInput = checked(baseFields)
 
-const CodeModeTimeoutInput = Schema.Struct({
-  ...CodeModeInput.fields,
+const CodeModeTimeoutInput = checked({
+  ...baseFields,
   timeout: Schema.optionalKey(NonNegativeInt).annotate({
     description: `Stops the command and throws after this many milliseconds (default ${CODEMODE_TIMEOUT_MS}, max ${CODEMODE_MAX_TIMEOUT_MS}).`,
   }),
 })
 
-const CodeModePersistentInput = withPersistent(CodeModeInput)
+const CodeModePersistentInput = checked({
+  ...baseFields,
+  ...ShellPersistent.inputFields,
+})
 
-const CodeModePersistentTimeoutInput = withPersistent(CodeModeTimeoutInput)
+const CodeModePersistentTimeoutInput = checked({
+  ...baseFields,
+  timeout: Schema.optionalKey(NonNegativeInt).annotate({
+    description: `Stops the command and throws after this many milliseconds (default ${CODEMODE_TIMEOUT_MS}, max ${CODEMODE_MAX_TIMEOUT_MS}).`,
+  }),
+  ...ShellPersistent.inputFields,
+})
 
-type StartInput = typeof Input.Type & ShellPersistent.Marker
+type RawInput = typeof Input.Type & ShellPersistent.Marker
+type StartInput = Omit<RawInput, "command" | "commands"> & { readonly command: string }
+
+const resolveInput = (input: RawInput): StartInput => ({
+  ...input,
+  command: input.command ?? input.commands!.join("\n"),
+})
 
 const StructuredOutput = Schema.Struct({
   shellID: Schema.optionalKey(Schema.String).annotate({
@@ -903,8 +938,8 @@ export const Plugin = {
 
     // The JSON a durable call saves; a resumed one is checked before it is trusted.
     const decodeData = Schema.decodeUnknownOption(DurableData)
-    const execute = Tool.durable<StartInput, typeof StructuredOutput, Data>({
-      start,
+    const execute = Tool.durable<RawInput, typeof StructuredOutput, Data>({
+      start: (input, context) => start(resolveInput(input), context),
       wait: (data, context) =>
         Option.match(decodeData(data), {
           onNone: () => Effect.fail(new Tool.Error({ message: "The durable shell call has no shell ID." })),

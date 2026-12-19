@@ -1221,6 +1221,25 @@ describe("ShellTool", () => {
     }),
   )
 
+  codeModeIt.live("runs several commands from one Code Mode shell call", () =>
+    withTempDir((tmp) => {
+      reset()
+      return withSession(tmp.path, (registry) =>
+        Effect.gen(function* () {
+          const commands = [
+            isWindows ? "[Console]::Out.Write('one')" : "printf one",
+            isWindows ? "[Console]::Out.Write('two')" : "printf two",
+          ]
+          const result = yield* runScript(registry, "call-cm-batch", {
+            code: `return await tools.shell(${JSON.stringify({ commands })})`,
+          })
+          expect(result.status).toBe("completed")
+          expect(JSON.parse(result.output.output)).toMatchObject({ exitCode: 0, output: "onetwo" })
+        }),
+      )
+    }),
+  )
+
   codeModeIt.live("runs a durable Code Mode shell through its plugin hooks", () =>
     withTempDir((tmp) => {
       reset()
@@ -1815,6 +1834,47 @@ describe("ShellTool", () => {
               },
             ])
             expect(assertions[0]?.save).toEqual(isWindows ? ["[Console]::Out.Write(*", "Start-Sleep *"] : ["printf *"])
+          }),
+        )
+      }),
+    { timeout: 15_000 },
+  )
+
+  productionIt.live(
+    "runs several commands from one shell call and returns their combined output",
+    () =>
+      withTempDir((tmp) => {
+        reset()
+        return withSession(tmp.path, (registry) =>
+          Effect.gen(function* () {
+            const commands = [
+              isWindows ? "[Console]::Out.Write('one')" : "printf one",
+              isWindows ? "[Console]::Out.Write('two')" : "printf two",
+            ]
+            const settled = yield* executeTool(registry, call({ commands }))
+
+            expect(settled.status).toBe("completed")
+            expect(settled.content?.[0]).toEqual({ type: "text", text: "onetwo" })
+          }),
+        )
+      }),
+    { timeout: 15_000 },
+  )
+
+  productionIt.live(
+    "rejects a shell call with both command and commands or neither",
+    () =>
+      withTempDir((tmp) => {
+        reset()
+        return withSession(tmp.path, (registry) =>
+          Effect.gen(function* () {
+            const both = yield* executeTool(registry, call({ command: helloCommand, commands: [helloCommand] }))
+            expect(both.status).toBe("error")
+            expect(both.error?.message).toContain("Provide exactly one of `command` or `commands`.")
+
+            const neither = yield* executeTool(registry, call({}))
+            expect(neither.status).toBe("error")
+            expect(neither.error?.message).toContain("Provide exactly one of `command` or `commands`.")
           }),
         )
       }),

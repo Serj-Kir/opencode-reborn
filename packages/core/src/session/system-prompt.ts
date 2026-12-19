@@ -6,7 +6,7 @@ export const PARALLEL_TOOLS_LINE =
   "- Run independent tool calls in parallel. They run at the same time, so they can't depend on each other."
 
 export const CODEMODE_PARALLEL_LINE = [
-  "- In Code Mode, every call is a full model turn, so don't spend one on a single read, search, or shell command. Batch everything a decision needs into one script: run independent calls concurrently with `Promise.allSettled` (one failure won't cancel the rest), and run dependent steps sequentially in the same script. Start a new call only when the next step depends on inspecting the result first:",
+  "- In Code Mode, every call is a full model turn, so don't spend one on a single read, search, or shell command. Batch everything a decision needs into one script: run independent calls concurrently with `Promise.allSettled` (one failure won't cancel the rest), run dependent steps sequentially, and pass several shell commands in one `tools.shell({ commands: [...] })` call. Start a new call only when the next step depends on inspecting the result first:",
   "  ```js",
   "  const [first, second] = await Promise.allSettled([readOneThing(), searchAnother()])",
   "  ```",
@@ -21,7 +21,7 @@ export function render(prompt: string, tools: string[]) {
   if (tools.includes("shell")) {
     instructions.push(
       "- Prefer dedicated tools over shell commands; fall back to the shell when a tool cannot do what you need.",
-      "- Do not chain shell commands with separators like `echo \"====\";` or `printf '---'`; the output becomes noisy in a way that makes the user's side of the conversation worse.",
+      "- To run several shell commands in one call, pass them in the `commands` array instead of chaining them in one `command` string or making a separate call per command. Don't add separator echoes like `echo \"====\";` or `printf '---'`; the output becomes noisy in a way that makes the user's side of the conversation worse.",
     )
   }
   if (tools.includes("write")) {
