@@ -2,7 +2,6 @@
 set -euo pipefail
 APP=opencode
 SOURCE_APP=opencode
-DEFAULT_NPM_REGISTRY="https://registry.npmjs.org"
 
 MUTED='\033[0;2m'
 RED='\033[0;31m'
@@ -11,19 +10,19 @@ NC='\033[0m' # No Color
 
 usage() {
     cat <<EOF
-OpenCode Installer
+OpenCode Reborn Installer
 
 Usage: install.sh [options]
 
 Options:
     -h, --help              Display this help message
-    -v, --version <version> Install a specific version (e.g., 0.0.0-beta-17236)
+    -v, --version <version> Install a specific version (e.g., 2.7.0-fork.1)
     -b, --binary <path>     Install from a local binary instead of downloading
         --no-modify-path    Don't modify shell config files (.zshrc, .bashrc, etc.)
 
 Examples:
-    curl -fsSL https://opencode.ai/v2/install | bash
-    curl -fsSL https://opencode.ai/v2/install | bash -s -- --version 0.0.0-beta-17236
+    curl -fsSL https://raw.githubusercontent.com/Serj-Kir/opencode-reborn/dev/install | bash
+    curl -fsSL https://raw.githubusercontent.com/Serj-Kir/opencode-reborn/dev/install | bash -s -- --version 2.7.0-fork.1
     ./install --binary /path/to/opencode
 EOF
 }
@@ -195,71 +194,22 @@ else
         exit 1
     fi
 
-    package_scope="@opencode"
     if [ -z "$requested_version" ]; then
-        metadata=$(curl -fsSL https://opencode.ai/update/api/latest/cli/npm || true)
-        specific_version=$(echo "$metadata" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')
-        package=$(echo "$metadata" | sed -n 's/.*"package":"\([^"]*\)".*/\1/p')
-
-        if [ -z "$specific_version" ] || [ -z "$package" ]; then
-            echo -e "${RED}Failed to fetch version information${NC}"
+        metadata=$(curl -fsSL "https://api.github.com/repos/Serj-Kir/opencode-reborn/releases/latest" || true)
+        specific_version=$(echo "$metadata" | sed -n 's/.*"tag_name":"\([^"]*\)".*/\1/p')
+        specific_version="${specific_version#v}"
+        if [ -z "$specific_version" ]; then
+            echo -e "${RED}Failed to fetch the latest OpenCode Reborn release${NC}"
             exit 1
         fi
-        package_scope="${package%/cli}"
     else
         # Strip leading 'v' if present
         requested_version="${requested_version#v}"
         specific_version=$requested_version
     fi
 
-    resolve_npm_registry() {
-        local configured="${NPM_CONFIG_REGISTRY:-${npm_config_registry:-}}"
-        while [[ "$configured" == */ ]]; do
-            configured="${configured%/}"
-        done
-        case "$configured" in
-            http://*|https://*)
-                echo "$configured"
-                ;;
-            "")
-                echo "$DEFAULT_NPM_REGISTRY"
-                ;;
-            *)
-                echo -e "${ORANGE}Warning: Ignoring invalid npm registry '$configured'${NC}" >&2
-                echo "$DEFAULT_NPM_REGISTRY"
-                ;;
-        esac
-    }
-
-    npm_registry=$(resolve_npm_registry)
-    package_name="$package_scope/cli-$target"
-    filename="cli-$target-$specific_version.tgz"
-    # OpenCode 1 and older shipped as the unscoped opencode-<target> packages. 1.16-1.18 also exist under
-    # @opencode-ai/cli-<target>, but those are a different build without the opencode binary.
-    is_v1=false
-    if [ -n "$requested_version" ] && [[ "$specific_version" =~ ^(1\.|0\.[1-9]|0\.0\.[1-9]) ]]; then
-        is_v1=true
-        package_name="opencode-$target"
-        filename="opencode-$target-$specific_version.tgz"
-    fi
-    http_status=$(curl -sL --connect-timeout 10 -o /dev/null -w "%{http_code}" "$npm_registry/${package_name/\//%2f}/$specific_version" || true)
-    # Older clients install the minimum release before they can migrate package names.
-    if [ "$http_status" = "404" ] && [ -n "$requested_version" ] && [ "$is_v1" = "false" ]; then
-        package_name="@opencode-ai/cli-$target"
-        http_status=$(curl -sL --connect-timeout 10 -o /dev/null -w "%{http_code}" "$npm_registry/@opencode-ai%2fcli-$target/$specific_version" || true)
-    fi
-
-    if [ "$http_status" = "404" ]; then
-        echo -e "${RED}Error: Version ${specific_version} is not available for $target${NC}"
-        echo -e "${MUTED}Available versions: https://www.npmjs.com/package/$package_name?activeTab=versions${NC}"
-        exit 1
-    fi
-    if [ "$http_status" != "200" ]; then
-        echo -e "${RED}Failed to fetch package information${NC}"
-        exit 1
-    fi
-
-    url="$npm_registry/$package_name/-/$filename"
+    filename="opencode-${target}-headless.tar.gz"
+    url="https://github.com/Serj-Kir/opencode-reborn/releases/download/v${specific_version}/${filename}"
     binary_name="$SOURCE_APP"
     if [ "$os" = "windows" ]; then
         binary_name="$SOURCE_APP.exe"
@@ -406,7 +356,16 @@ download_and_install() {
     if [ "$os" = "windows" ]; then
         installed_binary="$APP.exe"
     fi
-    mv "$tmp_dir/package/bin/$binary_name" "$INSTALL_DIR/$installed_binary"
+    local extracted="$tmp_dir/$binary_name"
+    if [ ! -f "$extracted" ]; then
+        extracted=$(find "$tmp_dir" -type f -name "$binary_name" -print -quit)
+    fi
+    if [ -z "$extracted" ] || [ ! -f "$extracted" ]; then
+        print_message error "The downloaded archive did not contain $binary_name." >&2
+        cleanup_download
+        exit 1
+    fi
+    mv "$extracted" "$INSTALL_DIR/$installed_binary"
     chmod 755 "$INSTALL_DIR/$installed_binary"
     cleanup_download
 }
