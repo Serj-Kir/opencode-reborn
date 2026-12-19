@@ -34,6 +34,9 @@ async function createIsolatedEnv(prefix: string) {
     OPENCODE_CONFIG_DIR: path.join(home, ".config", "opencode"),
     OPENCODE_CONFIG: undefined,
     OPENCODE_CONFIG_CONTENT: undefined,
+    // Keep tool and shell diagnostics in English regardless of the developer's locale.
+    LC_MESSAGES: "C",
+    LANGUAGE: "",
     TMPDIR: temporary,
     ...(process.platform === "win32" ? { USERPROFILE: home, TMP: temporary, TEMP: temporary } : {}),
   }
