@@ -30,14 +30,14 @@ const request = (input: { channel: "dev" | "latest"; overrides?: string; project
     return { status: response.status, body: yield* Effect.promise(() => response.json()), project }
   })
 
-it.live("reports full_codemode on by default in dev builds", () =>
+it.live("reports full_codemode off by default in dev builds", () =>
   Effect.gen(function* () {
     const result = yield* request({ channel: "dev" })
     expect(result.status).toBe(200)
     expect(result.body).toEqual({
       location: expect.objectContaining({ directory: result.project }),
       data: {
-        full_codemode: true,
+        full_codemode: false,
         mcp_apps: true,
         env_secrets: false,
         sidebar_multi_select: true,
