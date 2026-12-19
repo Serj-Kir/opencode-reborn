@@ -317,11 +317,11 @@ managers.forEach((manager) => {
   )
 })
 
-it.live("vp force-installs a renamed V2 package that replaces the existing binary owner", () =>
+it.live("vp updates the installed node package", () =>
   Effect.gen(function* () {
     const test = yield* fixture(() => ({}), "@opencode/cli-node")
     yield* test.updater.upgrade("vp", "v2.3.4-beta.1")
-    expect(test.commands).toEqual([["vp", "install", "-g", "--force", "@opencode/cli-node@2.3.4-beta.1"]])
+    expect(test.commands).toEqual([["vp", "update", "-g", "@opencode/cli-node@2.3.4-beta.1"]])
   }),
 )
 
