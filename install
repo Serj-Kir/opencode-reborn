@@ -208,7 +208,7 @@ else
         specific_version=$requested_version
     fi
 
-    filename="opencode-${target}-headless.tar.gz"
+    filename="opencode-${os}-${arch}-headless.tar.gz"
     url="https://github.com/Serj-Kir/opencode-reborn/releases/download/v${specific_version}/${filename}"
     binary_name="$SOURCE_APP"
     if [ "$os" = "windows" ]; then
@@ -525,6 +525,6 @@ fi
 echo -e "cd <project>  ${MUTED}# Open directory${NC}"
 echo -e "opencode      ${MUTED}# Run command${NC}"
 echo -e ""
-echo -e "${MUTED}For more information visit ${NC}https://opencode.ai/docs"
+echo -e "${MUTED}For more information visit ${NC}https://github.com/Serj-Kir/opencode-reborn"
 echo -e ""
 echo -e ""
