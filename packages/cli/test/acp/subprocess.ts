@@ -87,7 +87,7 @@ export async function createAcpFixture(
           OPENCODE_CONFIG_CONTENT: undefined,
           OPENCODE_DISABLE_AUTOUPDATE: "true",
           OPENCODE_MODELS_PATH: models,
-          // The scripted model calls read and shell directly, which full_codemode moves inside execute.
+          // The scripted model calls read and shell directly; keep full_codemode off even if the environment enables it.
           OPENCODE_FLAGS: "-full_codemode",
         }),
       })
