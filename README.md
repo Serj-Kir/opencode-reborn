@@ -1,116 +1,109 @@
 <p align="center">
-  <a href="https://opencode.ai">
+  <a href="https://github.com/Serj-Kir/opencode-reborn">
     <picture>
       <source srcset=".github/assets/logo-ornate-dark.svg" media="(prefers-color-scheme: dark)">
       <source srcset=".github/assets/logo-ornate-light.svg" media="(prefers-color-scheme: light)">
-      <img src=".github/assets/logo-ornate-light.svg" alt="OpenCode logo">
+      <img src=".github/assets/logo-ornate-light.svg" alt="OpenCode Reborn logo">
     </picture>
   </a>
 </p>
-<p align="center">The open source AI coding agent.</p>
+<p align="center">OpenCode Reborn — a community fork of OpenCode with Codex-style tool batching and native tools by default.</p>
 <p align="center">
-  <a href="https://opencode.ai/discord"><img alt="Discord" src="https://img.shields.io/discord/1391832426048651334?style=flat-square&label=discord" /></a>
-  <a href="https://www.npmjs.com/package/@opencode/cli"><img alt="npm" src="https://img.shields.io/npm/v/@opencode/cli?style=flat-square" /></a>
-  <a href="https://github.com/anomalyco/opencode/actions/workflows/release.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/anomalyco/opencode/release.yml?style=flat-square&branch=dev" /></a>
+  <a href="https://github.com/Serj-Kir/opencode-reborn/releases"><img alt="Release" src="https://img.shields.io/github/v/release/Serj-Kir/opencode-reborn?style=flat-square&label=release" /></a>
+  <a href="./LICENSE"><img alt="License" src="https://img.shields.io/github/license/Serj-Kir/opencode-reborn?style=flat-square" /></a>
 </p>
 
 <p align="center">
   <a href="README.md">English</a> |
-  <a href="README.zh.md">简体中文</a> |
-  <a href="README.zht.md">繁體中文</a> |
-  <a href="README.ko.md">한국어</a> |
-  <a href="README.de.md">Deutsch</a> |
-  <a href="README.es.md">Español</a> |
-  <a href="README.fr.md">Français</a> |
-  <a href="README.it.md">Italiano</a> |
-  <a href="README.da.md">Dansk</a> |
-  <a href="README.ja.md">日本語</a> |
-  <a href="README.pl.md">Polski</a> |
-  <a href="README.ru.md">Русский</a> |
-  <a href="README.bs.md">Bosanski</a> |
-  <a href="README.ar.md">العربية</a> |
-  <a href="README.no.md">Norsk</a> |
-  <a href="README.br.md">Português (Brasil)</a> |
-  <a href="README.th.md">ไทย</a> |
-  <a href="README.tr.md">Türkçe</a> |
-  <a href="README.uk.md">Українська</a> |
-  <a href="README.bn.md">বাংলা</a> |
-  <a href="README.gr.md">Ελληνικά</a> |
-  <a href="README.vi.md">Tiếng Việt</a>
+  <a href="README.ru.md">Русский</a>
 </p>
-
-[![OpenCode Terminal UI](services/site/public/v1/docs/assets/lander/screenshot.png)](https://opencode.ai)
 
 ---
 
-### Installation
+## What this fork changes
+
+OpenCode Reborn tracks [anomalyco/opencode](https://github.com/anomalyco/opencode) and focuses on the agent loop:
+
+- **Native tools by default.** `full_codemode` is opt-in, so agents use `shell`, `read`, `edit` and other tools directly and can batch independent tool calls in one model turn.
+- **Batched shell commands.** The `shell` tool accepts `commands: string[]` and runs the commands sequentially in a single call, returning their combined output instead of spending one model turn per command.
+- **Code Mode batching guidance.** System prompts, tool descriptions, and the Code Mode catalog direct models to batch reads, searches, and shell commands into one script or turn.
+- **Fork maintenance.** Isolated test environments use English diagnostics, the CLI stats palette resolves per render, and release checks cover the fork changes.
+
+You can still opt in to the upstream Code Mode work in progress:
 
 ```bash
-# YOLO
-curl -fsSL https://opencode.ai/v2/install | bash
-
-# Package managers
-npm i -g @opencode/cli@latest      # or bun/pnpm/yarn
-brew install anomalyco/tap/opencode-v2 # macOS and Linux (recommended, always up to date)
-brew install opencode              # macOS and Linux (official brew formula, updated less)
-sudo pacman -S opencode            # Arch Linux (Stable)
-paru -S opencode-beta              # Arch Linux (Latest from AUR)
-mise use -g opencode               # Any OS
-nix run github:anomalyco/opencode  # Nix
+OPENCODE_FLAGS=full_codemode opencode
 ```
 
-> [!TIP]
-> Remove versions older than 0.1.x before installing.
+## Installation
 
-### Desktop App (BETA)
+### Prebuilt release
 
-OpenCode is also available as a desktop application. Download it from [opencode.ai/download](https://opencode.ai/download).
-
-| Platform              | Download                           |
-| --------------------- | ---------------------------------- |
-| macOS (Apple Silicon) | `opencode-desktop-mac-arm64.dmg`   |
-| macOS (Intel)         | `opencode-desktop-mac-x64.dmg`     |
-| Windows               | `opencode-desktop-win-x64.exe`     |
-| Linux                 | `.deb`, `.rpm`, or `.AppImage`     |
+Download the latest Linux x64 headless build from [Releases](https://github.com/Serj-Kir/opencode-reborn/releases):
 
 ```bash
-# macOS (Homebrew)
-brew install --cask opencode-desktop
+curl -L -o opencode-linux-x64-headless.tar.gz \
+  https://github.com/Serj-Kir/opencode-reborn/releases/download/v2.7.0-fork.1/opencode-linux-x64-headless.tar.gz
+tar -xzf opencode-linux-x64-headless.tar.gz
+install -m 755 opencode ~/.local/bin/opencode
+opencode --version
 ```
 
-To build OpenCode (Rune) from source or try `dev` desktop builds, see [`packages/desktop`](./packages/desktop).
+The headless archive is built without the Web UI bundle. Platform builds can be produced from source as described below.
 
-#### Installation Directory
+### From source
 
-The install script installs OpenCode to `$HOME/.opencode/bin`.
+Requirements: [Bun](https://bun.sh/) 1.4.4+.
 
-### Agents
+```bash
+bun install
+bun run dev
+```
 
-OpenCode includes two built-in agents you can switch between with the `Tab` key.
+To build a standalone headless CLI binary for the current platform:
 
-- **build** - Default, full-access agent for development work
-- **plan** - Read-only agent for analysis and code exploration
-  - Denies file edits by default
-  - Asks permission before running bash commands
-  - Ideal for exploring unfamiliar codebases or planning changes
+```bash
+cd packages/cli
+OPENCODE_VERSION=2.7.0-fork.1 OPENCODE_CHANNEL=latest \
+  bun run script/build.ts --single --skip-install --skip-web-ui
+./dist/cli-$(uname -m)-*/bin/opencode --version
+```
 
-Also included is a **general** subagent for complex searches and multistep tasks.
-This is used internally and can be invoked using `@general` in messages.
+## Agents
+
+OpenCode Reborn keeps the built-in agents:
+
+- **build** — default, full-access agent for development work.
+- **plan** — read-only agent for analysis and code exploration; asks before running shell commands and denies file edits by default.
+- **general** — subagent for complex searches and multistep tasks, invoked with `@general`.
 
 Learn more about [agents](https://opencode.ai/docs/agents).
 
-### Documentation
+## Documentation
 
-For more info on how to configure OpenCode, [**head over to our docs**](https://opencode.ai/docs).
+Upstream documentation applies to most configuration and usage: [opencode.ai/docs](https://opencode.ai/docs).
 
-### Contributing
+Fork-specific changes are listed in the [release notes](https://github.com/Serj-Kir/opencode-reborn/releases) and [CHANGELOG.md](./CHANGELOG.md).
 
-If you're interested in contributing to OpenCode, please read our [contributing docs](./CONTRIBUTING.md) before submitting a pull request.
+## Development
 
-### Building on OpenCode
+Run tests from package directories rather than the repository root:
 
-If you are working on a project that's related to OpenCode and is using "opencode" as part of its name, for example "opencode-dashboard" or "opencode-mobile", please add a note to your README to clarify that it is not built by the OpenCode team and is not affiliated with us in any way.
+```bash
+cd packages/core && bun run test
+cd packages/cli && bun test test/stats.test.ts
+```
 
----
+Run the full lint and typecheck suite from the root with `bun run check`.
 
-**Join our community** [Discord](https://discord.gg/opencode) | [X.com](https://x.com/opencode)
+## Upstream
+
+This repository is based on [anomalyco/opencode](https://github.com/anomalyco/opencode). Upstream contributors and maintainers retain credit for the original project. This fork is not affiliated with or endorsed by the OpenCode team.
+
+## Contributing
+
+Read [CONTRIBUTING.md](./CONTRIBUTING.md) before opening a pull request. Fork-specific changes should keep the existing package structure and test isolation conventions.
+
+## License
+
+MIT — see [LICENSE](./LICENSE).
