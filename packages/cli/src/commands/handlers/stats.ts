@@ -87,17 +87,18 @@ type RenderOptions = {
   width: number
 }
 
-const colors = terminalPalette()
+type Palette = ReturnType<typeof terminalPalette>
 
 export function renderStats(stats: SessionStatsInfo, options: RenderOptions) {
+  const colors = terminalPalette()
   const totalTokens = TokenUsage.total(stats.tokens)
   const toolTotals = stats.tools.mode === "none" ? undefined : stats.tools.totals
   const terminalTools = toolTotals ? toolTotals.succeeded + toolTotals.failed : 0
   const toolRate = !toolTotals || terminalTools === 0 ? undefined : (toolTotals.succeeded / terminalTools) * 100
   const primary = `1;${colors.primary}`
   const sessionLine = [
-    metricCount(stats.sessions, "session", options.color),
-    stats.subagents > 0 ? metricCount(stats.subagents, "subagent", options.color) : undefined,
+    metricCount(stats.sessions, "session", options.color, colors),
+    stats.subagents > 0 ? metricCount(stats.subagents, "subagent", options.color, colors) : undefined,
   ]
     .filter((value) => value !== undefined)
     .join(" · ")
@@ -122,11 +123,11 @@ export function renderStats(stats: SessionStatsInfo, options: RenderOptions) {
       : [
           heading,
           "",
-          ...renderActivity(stats.activity, stats.range.from, stats.range.to, options.color, options.width),
+          ...renderActivity(stats.activity, stats.range.from, stats.range.to, options.color, options.width, colors),
           "",
           sessionLine,
-          `${metricCount(stats.prompts, "prompt", options.color)} · ${metricCount(stats.steps, "step", options.color)} · ${metricCount(totalTokens, "token", options.color)}`,
-          `${toolSummary} · ${metricCount(stats.activeDays, "active day", options.color)} · best streak ${style(stats.streak.toString(), primary, options.color)} day${stats.streak === 1 ? "" : "s"}`,
+          `${metricCount(stats.prompts, "prompt", options.color, colors)} · ${metricCount(stats.steps, "step", options.color, colors)} · ${metricCount(totalTokens, "token", options.color, colors)}`,
+          `${toolSummary} · ${metricCount(stats.activeDays, "active day", options.color, colors)} · best streak ${style(stats.streak.toString(), primary, options.color)} day${stats.streak === 1 ? "" : "s"}`,
           "",
           style("opencode.ai", "2", options.color),
         ]
@@ -165,6 +166,7 @@ function renderActivity(
   to: number,
   color: boolean,
   width: number,
+  colors: Palette,
 ) {
   const calendar = activityCalendar({ activity, from, to, maxWeeks: width - 4 })
   const months = calendar.months
@@ -182,11 +184,11 @@ function renderActivity(
     ),
     `   ${style(months, "2", color)}`,
     ...weekdays.flatMap((label, day) => [
-      `${style(label, "2", color)} ${calendar.weeks.map((week) => (week[day].level < 0 ? " " : paintActivity(week[day].level, color))).join("")}`,
+      `${style(label, "2", color)} ${calendar.weeks.map((week) => (week[day].level < 0 ? " " : paintActivity(week[day].level, color, colors))).join("")}`,
       ...(day === weekdays.length - 1 ? [] : [""]),
     ]),
     "",
-    `   ${style("less", "2", color)} ${[0, 1, 2, 3, 4].map((level) => paintActivity(level, color)).join("")} ${style("more", "2", color)}`,
+    `   ${style("less", "2", color)} ${[0, 1, 2, 3, 4].map((level) => paintActivity(level, color, colors)).join("")} ${style("more", "2", color)}`,
   ]
 }
 
@@ -309,7 +311,7 @@ function formatDuration(value: number) {
   return `${trimDecimal(value / 1_000)}s`
 }
 
-function metricCount(value: number, noun: string, color: boolean) {
+function metricCount(value: number, noun: string, color: boolean, colors: Palette) {
   return `${style(formatNumber(value), `1;${colors.primary}`, color)} ${noun}${value === 1 ? "" : "s"}`
 }
 
@@ -317,7 +319,7 @@ function style(value: string, code: string, color: boolean) {
   return color ? `\x1b[${code}m${value}\x1b[0m` : value
 }
 
-function paintActivity(level: number, color: boolean) {
+function paintActivity(level: number, color: boolean, colors: Palette) {
   const glyph = ["·", "░", "▒", "▓", "█"][level]
   if (!color) return glyph
   if (level === 0) return `\x1b[2m${glyph}\x1b[22m`
