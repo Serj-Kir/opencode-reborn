@@ -100,9 +100,16 @@ describe("stats rendering", () => {
   })
 
   test("uses the OpenCode palette in color mode", () => {
-    const output = renderStats(stats, options({ color: true }))
-    expect(output).toContain("\x1b[1;36m")
-    expect(output).not.toContain("38;5;45")
+    const previous = process.env.COLORFGBG
+    delete process.env.COLORFGBG
+    try {
+      const output = renderStats(stats, options({ color: true }))
+      expect(output).toContain("\x1b[1;36m")
+      expect(output).not.toContain("38;5;45")
+    } finally {
+      if (previous === undefined) delete process.env.COLORFGBG
+      else process.env.COLORFGBG = previous
+    }
   })
 
   test("uses compact layouts in narrow terminals", () => {
