@@ -2,6 +2,34 @@
 
 Release notes for OpenCode V2, newest first.
 
+## v2.7.0-fork.2 — 2026-12-19
+
+Fork release that moves update checks and installation to the OpenCode Reborn GitHub Releases.
+
+### Highlights
+
+- **Fork Update Channel**: CLI and TUI update checks now read the latest release from `Serj-Kir/opencode-reborn` instead of the upstream OpenCode update service.
+- **Fork Installer**: the install script downloads the headless release asset directly from the fork's GitHub Releases.
+- **Fork Metadata**: package repositories, build artifact metadata, and crash/feedback links point at the fork.
+
+### CLI
+
+#### Improvements
+
+- Query `https://api.github.com/repos/Serj-Kir/opencode-reborn/releases/latest` for available versions and parse the release tag as the update version.
+- Download the fork installer from `raw.githubusercontent.com/Serj-Kir/opencode-reborn/dev/install` for `curl` upgrades.
+- Derive package targets locally without extra release metadata requests, and keep the `cli-node` package target for Node CLI builds.
+- Point native `opencode-native upgrade` release and tag URLs at the fork repository.
+
+#### Bug fixes
+
+- Keep the installer independent of npm registry lookups and handle GitHub API JSON formatting and published headless asset names.
+- Update tests and fixtures for the fork release source.
+
+### Maintenance
+
+- Point package metadata, build/pack templates, Cargo repository fields, TUI crash reports, and desktop feedback/bug links at the fork repository.
+
 ## v2.7.0-fork.1 — 2026-12-19
 
 Fork release based on OpenCode V2.6.4 with Codex-style tool batching and native tools by default.

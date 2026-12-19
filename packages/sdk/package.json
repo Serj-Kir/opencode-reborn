@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
-  "version": "2.7.0-fork.1",
+  "version": "2.7.0-fork.2",
   "name": "@opencode/sdk",
   "type": "module",
   "license": "MIT",
