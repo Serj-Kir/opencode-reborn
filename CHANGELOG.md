@@ -2,6 +2,31 @@
 
 Release notes for OpenCode V2, newest first.
 
+## v2.7.0-fork.1 — 2026-12-19
+
+Fork release based on OpenCode V2.6.4 with Codex-style tool batching and native tools by default.
+
+### Highlights
+
+- **Native Tools by Default**: `full_codemode` is now opt-in, so agents use `shell`, `read`, `edit` and other tools directly and can batch independent tool calls in one model turn.
+- **Batched Shell Commands**: the `shell` tool accepts `commands: string[]` to run several commands sequentially in one call and return their combined output.
+- **Code Mode Batching Guidance**: system prompts and the Code Mode catalog now direct models to batch reads, searches, and shell commands into one turn.
+
+### Core
+
+#### Improvements
+
+- Add `commands` support to the `shell` tool for running multiple commands sequentially in a single call, rejecting inputs that provide both `command` and `commands` or neither.
+- Replace the shell guidance against chaining commands with guidance to use `commands`, and extend Code Mode prompts and catalog instructions to batch shell and independent tool calls per model turn.
+- Move `full_codemode` to opt-in-only flags so local and dev builds default to native direct tools.
+- Update the Code Mode parallel guidance to mention batched shell commands, and refresh stale `full_codemode` comments in ACP and CLI parity tests.
+
+#### Bug fixes
+
+- Resolve the CLI `stats` terminal palette per render instead of caching it at module import, and isolate its test from the developer's `COLORFGBG`.
+- Force English diagnostics in isolated test environments so git and shell tests pass under non-English locales.
+- Update the server flag endpoint test for the opt-in `full_codemode` default.
+
 ## v2.6.4 — 2026-12-18
 
 ### Highlights
