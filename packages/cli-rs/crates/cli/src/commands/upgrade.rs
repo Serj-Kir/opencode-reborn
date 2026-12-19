@@ -35,8 +35,8 @@ const TARGETS: [&str; 5] = [
     "aarch64-apple-darwin",
     "x86_64-pc-windows-msvc",
 ];
-const RELEASES: &str = "https://github.com/anomalyco/opencode/releases/download";
-const TAGS: &str = "https://api.github.com/repos/anomalyco/opencode/git/matching-refs/tags/cli-rs-v";
+const RELEASES: &str = "https://github.com/Serj-Kir/opencode-reborn/releases/download";
+const TAGS: &str = "https://api.github.com/repos/Serj-Kir/opencode-reborn/git/matching-refs/tags/cli-rs-v";
 /// How long GitHub may leave a request, or a download, without a byte.
 const STALL: Duration = Duration::from_secs(30);
 const INTERRUPTED: &str = "Interrupted; nothing was changed";
