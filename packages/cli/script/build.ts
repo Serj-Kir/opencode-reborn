@@ -272,7 +272,7 @@ export default { path: file, sha256: ${JSON.stringify(ripgrep.sha256)} }`
         name: `@opencode/${name}`,
         version: Script.version,
         license: "MIT",
-        repository: { type: "git", url: "git+https://github.com/anomalyco/opencode.git" },
+        repository: { type: "git", url: "git+https://github.com/Serj-Kir/opencode-reborn.git" },
         os: [item.os],
         cpu: [item.arch],
         files: [`bin/${executableName}`],
