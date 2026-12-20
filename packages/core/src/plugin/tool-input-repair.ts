@@ -103,7 +103,11 @@ type Node =
   | { readonly kind: "none" }
   | { readonly kind: "ref"; readonly defs: "$defs" | "definitions"; readonly name: string }
   | { readonly kind: "types"; readonly types: ReadonlySet<unknown>; readonly narrowed: JsonSchema.JsonSchema }
-  | { readonly kind: "union"; readonly types: ReadonlySet<unknown>; readonly candidate: JsonSchema.JsonSchema }
+  | {
+      readonly kind: "union"
+      readonly types: ReadonlySet<unknown>
+      readonly candidates: ReadonlyArray<JsonSchema.JsonSchema>
+    }
   | { readonly kind: "number"; readonly integer: boolean }
   | { readonly kind: "boolean" }
   | {
@@ -139,12 +143,25 @@ function repair(value: unknown, schema: JsonSchema.JsonSchema, root: JsonSchema.
     return isRecord(target) ? repair(value, target, root, depth + 1) : value
   }
   if (node.kind === "types") {
-    if ((value === null && node.types.has("null")) || node.types.has(typeof value)) return value
+    if (matchesType(value, node.types)) return value
     return repair(value, node.narrowed, root, depth + 1)
   }
   if (node.kind === "union") {
-    if (value === null || node.types.has(typeof value)) return value
-    return repair(value, node.candidate, root, depth + 1)
+    if (node.candidates.length === 1) {
+      if (matchesType(value, node.types)) return value
+      return repair(value, node.candidates[0]!, root, depth + 1)
+    }
+    // Models sometimes stringify arrays or objects for a string|container union. Only rewrite a
+    // string when it parses to a container that one of the non-string branches accepts.
+    if (typeof value !== "string") return value
+    const parsed = Option.getOrUndefined(decodeJson(value))
+    if (!Array.isArray(parsed) && !isRecord(parsed)) return value
+    for (const candidate of node.candidates) {
+      if (candidate.type === "string" || !containerMatches(parsed, candidate, root)) continue
+      const repaired = repair(parsed, candidate, root, depth + 1)
+      if (containerMatches(repaired, candidate, root)) return repaired
+    }
+    return value
   }
   if (node.kind === "number") {
     if (typeof value !== "string" || value.trim() === "") return value
@@ -239,6 +256,38 @@ function facts(schema: JsonSchema.JsonSchema) {
   return node
 }
 
+function matchesType(value: unknown, types: ReadonlySet<unknown>) {
+  if (value === null) return types.has("null")
+  if (Array.isArray(value)) return types.has("array")
+  if (typeof value === "object") return types.has("object")
+  return types.has(typeof value)
+}
+
+function containerMatches(
+  value: unknown,
+  schema: JsonSchema.JsonSchema,
+  root: JsonSchema.JsonSchema,
+  depth = 0,
+): boolean {
+  if (depth > maxDepth) return false
+  const node = facts(schema)
+  if (node.kind === "ref") {
+    const definitions = root[node.defs]
+    const target = isRecord(definitions) && Object.hasOwn(definitions, node.name) ? definitions[node.name] : undefined
+    return isRecord(target) ? containerMatches(value, target, root, depth + 1) : false
+  }
+  if (node.kind === "types") return matchesType(value, node.types)
+  if (node.kind === "union")
+    return node.candidates.some((candidate) => containerMatches(value, candidate, root, depth + 1))
+  if (node.kind === "number")
+    return typeof value === "number" && Number.isFinite(value) && (!node.integer || Number.isSafeInteger(value))
+  if (node.kind === "boolean") return typeof value === "boolean"
+  if (node.kind === "object")
+    return isRecord(value) && node.required.every((key) => Object.hasOwn(value, String(key)))
+  if (node.kind === "array") return Array.isArray(value)
+  return false
+}
+
 function compile(schema: JsonSchema.JsonSchema): Node {
   if (typeof schema.$ref === "string") {
     const defs = /^#\/\$defs\/[^/]+$/.test(schema.$ref)
@@ -266,9 +315,9 @@ function compile(schema: JsonSchema.JsonSchema): Node {
     const branches: unknown = Array.isArray(schema.anyOf) ? schema.anyOf : schema.oneOf
     if (!Array.isArray(branches) || !branches.every(isRecord)) return { kind: "none" }
     const candidates = branches.filter((branch) => branch.type !== "null")
-    return candidates.length === 1
-      ? { kind: "union", types: new Set(branches.map((branch) => branch.type)), candidate: candidates[0] }
-      : { kind: "none" }
+    return candidates.length === 0
+      ? { kind: "none" }
+      : { kind: "union", types: new Set(branches.map((branch) => branch.type)), candidates }
   }
 
   if (schema.type === "number" || schema.type === "integer")
