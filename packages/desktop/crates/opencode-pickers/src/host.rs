@@ -365,7 +365,7 @@ pub trait PickerHost: Sized + 'static {
                 pk.catalog.agents.iter().map(|a| Item::new(a.clone(), capitalize(a))).collect(),
             ),
             Kind::Effort => {
-                let variants = pk.catalog.models.iter().find(|m| m.id() == selection.model.id && m.provider() == selection.model.provider);
+                let variants = pk.catalog.models.find_first_ref(&selection.model.provider, &selection.model.id);
                 if self.picker_uses_presets() {
                     let levels = variants.into_iter().flat_map(|m| m.effort_levels());
                     return PickerItems::from_vec(levels.map(|v| Item::new(v.to_owned(), effort_label(v))).collect());
@@ -397,7 +397,7 @@ pub trait PickerHost: Sized + 'static {
     /// when it has no efforts to choose.
     fn model_effort(&self, key: &str) -> Option<String> {
         let pk = self.pickers();
-        let m = pk.catalog.models.iter().find(|m| m.key.as_ref() == key).filter(|m| !m.variants.is_empty())?;
+        let m = pk.catalog.models.find_first_key(key).filter(|m| !m.variants.is_empty())?;
         let s = self.selection();
         let current = s.model.id == m.id() && s.model.provider == m.provider();
         let effort = pk.staged.get(key).cloned()
@@ -412,7 +412,7 @@ pub trait PickerHost: Sized + 'static {
     /// has none.
     fn step_effort(&mut self, key: &str, step: i64) -> bool {
         let Some(now) = self.model_effort(key) else { return false };
-        let Some(m) = self.pickers().catalog.models.iter().find(|m| m.key.as_ref() == key) else { return false };
+        let Some(m) = self.pickers().catalog.models.find_first_key(key) else { return false };
         let options: Vec<String> = std::iter::once(String::new()).chain(m.variants.iter().cloned()).collect();
         let at = options.iter().position(|v| *v == now);
         let next = options[cycle(options.len(), at, step)].clone();
@@ -437,7 +437,7 @@ pub trait PickerHost: Sized + 'static {
     /// "Default" for no choice) for any model that has variants.
     fn has_effort(&self) -> bool {
         let m = self.selection().model;
-        self.pickers().catalog.models.iter().find(|x| x.id() == m.id && x.provider() == m.provider).is_some_and(|x| !x.variants.is_empty())
+        self.pickers().catalog.models.find_first_ref(&m.provider, &m.id).is_some_and(|x| !x.variants.is_empty())
     }
 
     fn has_speeds(&self) -> bool { !self.pickers().speeds_for(&self.selection().model.key()).is_empty() }
@@ -546,17 +546,26 @@ pub trait PickerHost: Sized + 'static {
     }
 
     fn close_picker_with(&mut self, reason: menu::CloseReason, tx: &mut Tx) {
+        if self.pickers().is_closed_clean() {
+            self.pickers().clear_items_cache();
+            return;
+        }
         let pk = self.pickers_mut();
-        pk.provider_filter = None;
-        pk.collapsed_providers.clear();
-        pk.collapsed_providers.shrink_to(0);
         pk.clear_items_cache();
-        let eff = menu::step(&mut pk.menu, menu::Event::Close(reason));
-        pk.hover = hover::Hover::fresh();
-        pk.header_menu.close();
-        pk.search.focused = false;
-        pk.search.cancel_composition();
-        pk.search.break_history_group();
+        let eff = {
+            let st = &mut *pk.state;
+            st.provider_filter = None;
+            st.collapsed_providers.clear();
+            st.collapsed_providers.shrink_to(0);
+            let eff = menu::step(&mut st.menu, menu::Event::Close(reason));
+            st.hover = hover::Hover::fresh();
+            st.header_menu.close();
+            eff
+        };
+        let search = &mut *pk.search;
+        search.focused = false;
+        search.cancel_composition();
+        search.break_history_group();
         self.apply_menu_effect(eff, tx);
     }
 

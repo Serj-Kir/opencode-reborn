@@ -331,7 +331,12 @@ fn active_dock_stamp(s: &App, pending_stamp: u64) -> Option<ActiveDockStamp> {
         opencode_kit::model::Pending::Form { id, session, secret: None, .. } => {
             let q = s.kernel.slots.untracked(&crate::question::QUESTION);
             let step = q.state.for_form(id).map(|a| (q.tab, a.checked, q.is_minimized(id)));
-            (1u8, id.as_str(), session.as_str(), step)
+            let wrap = (
+                rune::Tracked::untracked(&s.settings).wrap_code_blocks,
+                with_prefixed_key("q-", id, |k| session_view::TimelineHost::code_wrap_row_info(s, k)),
+                session_view::copied::stamp(s),
+            );
+            (1u8, id.as_str(), session.as_str(), Some((step, wrap)))
         }
         opencode_kit::model::Pending::Form { id, session, secret: Some(_), .. } => {
             (2u8, id.as_str(), session.as_str(), None)
@@ -372,6 +377,7 @@ fn composer_body_hash(
     pending_stamp: u64,
     active_dock: Option<ActiveDockStamp>,
     chrome_stamp: u64,
+    has_queue_rows: bool,
 ) -> u64 {
     let route = rune::Tracked::untracked(&s.route);
     let checkout_server = s.checkout.active_untracked().as_str();
@@ -430,10 +436,13 @@ fn composer_body_hash(
             route_kind,
             route_server,
             checkout_server,
-            route_id,
+            (active_dock.is_some()
+                || crate::plugin_host::has_slot(s, opencode_plugin_spec::SlotName::ComposerToolbar))
+                .then_some(route_id),
             is_session_route,
             busy,
             has_queued,
+            has_queue_rows,
             editing,
             shell_mode,
             add_menu_open,
@@ -471,7 +480,6 @@ fn composer_body_hash(
             badge_stamp,
             rune::Tracked::id(&s.composer_ext.pickers.catalog),
             rune::Tracked::version(&s.composer_ext.pickers.catalog),
-            s.composer_ext.pickers.composer_hovered,
             rune::Tracked::version(&s.popup),
         ),
     )
@@ -484,7 +492,7 @@ fn composer_body_hash(
 /// launch flights, attachments, model/agent selection, and composer controls invalidate the
 /// draft region while plain character edits hit cache.
 pub(in crate::shell::view) fn composer_draft_body_hash(s: &App, p: &Pal) -> u64 {
-    composer_body_hash(s, p, pending_requests_stamp(s), None, composer_chrome_stamp_hash(s))
+    composer_body_hash(s, p, pending_requests_stamp(s), None, composer_chrome_stamp_hash(s), false)
 }
 
 /// Precomputed untracked inputs for `composer-dock`, shared with the enclosing `session` page
@@ -528,7 +536,7 @@ pub(in crate::shell::view) fn composer_dock_hash(
     let active_dock = active_dock_stamp(s, pending_stamp);
     let chrome_stamp = (!is_child && !missing)
         .then(|| composer_chrome_stamp_hash(s));
-    let body_hash = chrome_stamp.map(|cs| composer_body_hash(s, p, pending_stamp, active_dock, cs));
+    let body_hash = chrome_stamp.map(|cs| composer_body_hash(s, p, pending_stamp, active_dock, cs, queue_key.is_some()));
     // `composer_body_hash` already reads and hashes `selected.model`, `presets`, and
     // `model_badge_stamp_for`, so skip the duplicate `selected_model_badge` lookup when present.
     let selected_badge = (!is_child && body_hash.is_none()).then(|| selected_model_badge(s));
