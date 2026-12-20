@@ -2,6 +2,20 @@
 
 Release notes for OpenCode V2, newest first.
 
+## v2.7.0-fork.4 — 2026-12-20
+
+Fork release with fixes for upstream Windows cleanup, MCP union input repair, and cross-session permission enforcement.
+
+### Highlights
+
+- **Windows Cleanup Fix**: `taskkill` process-tree cleanup now runs with ignored stdin and a bounded timeout, fixing hangs inside AppContainer/MXC sandboxes where WMI is denied and `taskkill` prompts for a password.
+- **MCP Union Input Repair**: stringified JSON arrays and objects for `anyOf`/`oneOf` parameters with string and container branches are repaired before validation, while scalar strings remain untouched.
+- **Cross-Session Security**: `opencode.session.create` now asserts tool permission, requires `external_directory` approval outside the project, preserves restrictive caller agent permissions when switching agents, defaults to the caller's agent, and keeps subagent depth across cross-session spawns.
+
+### Maintenance
+
+- Update package versions to `2.7.0-fork.4` and refresh README install links.
+
 ## v2.7.0-fork.3 — 2026-12-20
 
 Fork release that syncs with upstream OpenCode V2.6.6 and includes performance improvements across the core and TUI.
