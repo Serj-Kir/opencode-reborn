@@ -1027,6 +1027,11 @@ export function Session(props: {
     )
   })
   const findIndex = createMemo(() => Math.max(0, findList().findIndex((match) => sameFindMatch(match, findSelected()))))
+  const findCounts = createMemo(() => {
+    const counts = new Map<string, number>()
+    for (const match of findList()) counts.set(match.messageID, (counts.get(match.messageID) ?? 0) + 1)
+    return counts
+  })
   const findCurrent = () => findList()[findIndex()]
   // The match a reveal is waiting for, and where a part last rendered the current match.
   let findSeek: FindMatch | undefined
@@ -1834,7 +1839,7 @@ export function Session(props: {
         find: {
           pattern: findActivePattern,
           current: findCurrent,
-          matches: (messageID) => findList().filter((match) => match.messageID === messageID).length,
+          matches: (messageID) => findCounts().get(messageID) ?? 0,
           counted: (part, pattern, count) => {
             const key = `${part.messageID}:${part.partID}`
             const shown = findShown[key]
