@@ -149,19 +149,19 @@ describe("find", () => {
     ]
     const painted = paintChunks(chunks, ranges, (piece, range) => ({
       ...piece,
-      start: range.start,
+      text: `${range.start}:${piece.text}`,
     }))
-    expect(painted.map((piece) => [piece.text, piece.start])).toEqual([
-      ["a", 0],
-      ["1", undefined],
-      ["plain", undefined],
-      ["b", 7],
-      ["2", undefined],
-      ["b", 9],
-      ["3", undefined],
-      ["ta", undefined],
-      ["i", 13],
-      ["l", undefined],
+    expect(painted.map((piece) => piece.text)).toEqual([
+      "0:a",
+      "1",
+      "plain",
+      "7:b",
+      "2",
+      "9:b",
+      "3",
+      "ta",
+      "13:i",
+      "l",
     ])
     expect(painted[2]).toBe(chunks[1])
   })
