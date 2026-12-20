@@ -120,10 +120,16 @@ export function paintChunks<Chunk extends { text: string }, Range extends FindRa
   paint: (chunk: Chunk, range: Range) => Chunk,
 ) {
   let offset = 0
+  let first = 0
   return chunks.flatMap((chunk) => {
     const start = offset
     offset += chunk.text.length
-    const covering = ranges.filter((range) => range.start < offset && range.end > start)
+    while (first < ranges.length && ranges[first]!.end <= start) first++
+    if (first >= ranges.length || ranges[first]!.start >= offset) return [chunk]
+    const covering: Range[] = []
+    for (let index = first; index < ranges.length && ranges[index]!.start < offset; index++) {
+      if (ranges[index]!.end > start) covering.push(ranges[index]!)
+    }
     if (covering.length === 0) return [chunk]
     const cuts = [
       start,
