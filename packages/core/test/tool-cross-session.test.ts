@@ -4,6 +4,7 @@ import { Agent } from "@opencode/core/agent"
 import { Config } from "@opencode/core/config"
 import { Database } from "@opencode/core/database/database"
 import { Location } from "@opencode/core/location"
+import { Permission } from "@opencode/core/permission"
 import { Plugin } from "@opencode/core/plugin"
 import { PluginHooks } from "@opencode/core/plugin/hooks"
 import { PluginHost } from "@opencode/core/plugin/host"
@@ -22,6 +23,7 @@ import fs from "fs"
 import os from "os"
 import path from "path"
 import { testEffect } from "./lib/effect"
+import { permissionLayer } from "./lib/permission"
 import { executeTool, toolIdentity } from "./lib/tool"
 import { makePluginTestLayer } from "./plugin/fixture"
 
@@ -32,6 +34,20 @@ const ref = Location.Ref.make({
 
 const it = testEffect(
   makePluginTestLayer(undefined, undefined, [SessionExecution.node.replace(SessionExecution.noopLayer)]),
+)
+
+const permissionAssertions: Permission.AssertInput[] = []
+const itRecording = testEffect(
+  makePluginTestLayer(
+    permissionLayer({
+      assert: (input) =>
+        Effect.sync(() => {
+          permissionAssertions.push(input)
+        }),
+    }),
+    undefined,
+    [SessionExecution.node.replace(SessionExecution.noopLayer)],
+  ),
 )
 
 const setup = Effect.gen(function* () {
@@ -88,6 +104,73 @@ describe("cross-session tools", () => {
     }),
   )
 
+  it.effect("create keeps the caller agent by default and preserves its restrictions when switching", () =>
+    Effect.gen(function* () {
+      const { root, run } = yield* setup
+      const agents = yield* Agent.Service
+      const sessions = yield* Session.Service
+      const restricted = Agent.ID.make("restricted")
+      yield* agents.transform((editor) =>
+        editor.update(restricted, (agent) => {
+          agent.mode = "primary"
+          agent.permissions.push(
+            { action: "edit", resource: "*", effect: "deny" },
+            { action: "edit", resource: "/allowed/*", effect: "allow" },
+          )
+        }),
+      )
+      const caller = yield* root()
+      const restrictedCaller = yield* sessions.create({ location: ref, agent: restricted })
+
+      const same = JSON.parse(yield* run(caller.id, `tools.opencode.session.create({ agent: "restricted" })`))
+      expect((yield* sessions.get(same.sessionID))?.agent).toBe(restricted)
+
+      const inherited = JSON.parse(yield* run(restrictedCaller.id, `tools.opencode.session.create({})`))
+      expect((yield* sessions.get(inherited.sessionID))?.agent).toBe(restricted)
+
+      const switched = JSON.parse(
+        yield* run(restrictedCaller.id, `tools.opencode.session.create({ agent: "build" })`),
+      )
+      const switchedSession = yield* sessions.get(switched.sessionID)
+      expect(switchedSession?.agent).toBe(Agent.defaultID)
+      expect(switchedSession?.permissions).toEqual(
+        expect.arrayContaining([
+          { action: "edit", resource: "*", effect: "deny" },
+          { action: "edit", resource: "/allowed/*", effect: "allow" },
+        ]),
+      )
+      expect(
+        switchedSession?.permissions?.some(
+          (rule) => rule.action === "*" && rule.resource === "*" && rule.effect === "allow",
+        ),
+      ).toBe(false)
+    }),
+  )
+
+  itRecording.effect("create evaluates tool and external-directory permissions", () =>
+    Effect.gen(function* () {
+      permissionAssertions.length = 0
+      const { root, run } = yield* setup
+      const outside = fs.mkdtempSync(path.join(os.tmpdir(), "cross-session-outside-"))
+      try {
+        const caller = yield* root()
+        const created = JSON.parse(
+          yield* run(caller.id, `tools.opencode.session.create({ directory: ${JSON.stringify(outside)} })`),
+        )
+        expect(created.directory).toBe(outside)
+        expect(permissionAssertions.some((item) => item.action === "opencode_session_create")).toBe(true)
+        expect(
+          permissionAssertions.some(
+            (item) =>
+              item.action === "external_directory" && item.resources.some((resource) => resource.includes(outside)),
+          ),
+        ).toBe(true)
+      } finally {
+        fs.rmSync(outside, { recursive: true, force: true })
+      }
+    }),
+  )
+
   it.effect("prompt delivers to the caller itself and to a subagent", () =>
     Effect.gen(function* () {
       const { root, child, run } = yield* setup
@@ -125,7 +208,9 @@ describe("cross-session tools", () => {
       const subagent = yield* child((yield* root()).id)
       const nested = yield* child(subagent.id)
       const create = (id: Session.ID) => run(id, `tools.opencode.session.create({})`)
-      expect(JSON.parse(yield* create(subagent.id))).toMatchObject({ directory: ref.directory })
+      const created = JSON.parse(yield* create(subagent.id))
+      expect(created).toMatchObject({ directory: ref.directory })
+      expect(yield* create(created.sessionID)).toContain("Subagent depth limit reached (2)")
       expect(yield* create(nested.id)).toContain(
         "Subagent depth limit reached (2), so this session can't reach other sessions.",
       )
