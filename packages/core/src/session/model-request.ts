@@ -487,17 +487,21 @@ export const layer = Layer.effect(
         definitions: [],
         execute: () => new Tool.Error({ message: "Tools are not available for this request" }),
       }
+      // Hooks see messages in hook shape; with none to run, the history isn't converted at all.
+      const converted = yield* hooks.has("session", kind === "primary" ? "context" : kind, model.ref.providerID)
       // Remember which tool each definition object came from. Hooks rename a tool by moving
       // its definition to a new key, so after the hook we find the tool by object identity.
       // Definitions are shared across steps and sessions, and hooks may edit schemas in place,
-      // so each hook gets a deep copy.
+      // so each hook gets a deep copy; without a hook there is nothing to mutate them.
       const given = new Map(
         tools.definitions.map(
-          (t) => [{ description: t.description, input: JSON.parse(JSON.stringify(t.inputSchema)) }, t] as const,
+          (t) =>
+            [
+              { description: t.description, input: converted ? structuredClone(t.inputSchema) : t.inputSchema },
+              t,
+            ] as const,
         ),
       )
-      // Hooks see messages in hook shape; with none to run, the history isn't converted at all.
-      const converted = yield* hooks.has("session", kind === "primary" ? "context" : kind, model.ref.providerID)
       // Hooks see the default output limit and may change or remove it. Titles and generate keep the provider default,
       // because their reasoning is hard to budget.
       const shaped = yield* shape(
