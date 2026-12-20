@@ -482,9 +482,33 @@ const makeCrossSpawnSpawner = Effect.gen(function* () {
   ) => {
     if (globalThis.process.platform === "win32") {
       return Effect.callback<void, PlatformError.PlatformError>((resume) => {
-        NodeChildProcess.exec(`taskkill /pid ${proc.pid} /T /F`, { windowsHide: true }, (err) => {
-          if (err) return resume(Effect.fail(toPlatformError("kill", toError(err), command)))
+        const child = NodeChildProcess.spawn("taskkill", ["/pid", String(proc.pid), "/T", "/F"], {
+          windowsHide: true,
+          // AppContainer sandboxes can deny WMI, and taskkill then prompts for a password on stdin.
+          // An ignored stdin keeps the cleanup helper non-interactive instead of hanging the tool call.
+          stdio: "ignore",
+        })
+        let settled = false
+        const finish = (error?: Error) => {
+          if (settled) return
+          settled = true
+          clearTimeout(timer)
+          if (error) return resume(Effect.fail(toPlatformError("kill", toError(error), command)))
           resume(Effect.void)
+        }
+        const timer = setTimeout(() => {
+          child.kill()
+          finish(new Error("taskkill timed out"))
+        }, 5_000)
+        child.once("error", finish)
+        child.once("exit", (code, signal) => {
+          if (code === 0) return finish()
+          finish(new Error(`taskkill failed (${signal ?? `exit code ${code}`})`))
+        })
+        return Effect.sync(() => {
+          settled = true
+          clearTimeout(timer)
+          if (!child.killed) child.kill()
         })
       })
     }
