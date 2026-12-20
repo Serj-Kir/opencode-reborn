@@ -373,6 +373,58 @@ describe("tool input repair plugin", () => {
     }),
   )
 
+  it.effect("parses stringified containers for union fields with container branches", () =>
+    Effect.gen(function* () {
+      const input = {
+        globs: '["src/**/*.rs"]',
+        single: "src/**/*.rs",
+        objects: '[{"pattern":"a"}]',
+        nullable: '["src"]',
+        scalar: "42",
+        normal: ["a"],
+        nested: '{"count":"2"}',
+      }
+      const schema = {
+        ...object({
+          globs: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] },
+          single: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] },
+          objects: { $ref: "#/$defs/GlobListInput" },
+          nullable: { anyOf: [{ $ref: "#/$defs/GlobListInput" }, { type: "null" }] },
+          scalar: { anyOf: [{ type: "string" }, { type: "integer" }] },
+          normal: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] },
+          nested: {
+            anyOf: [
+              { type: "string" },
+              { type: "object", properties: { count: { type: "integer" } }, required: ["count"] },
+            ],
+          },
+        }),
+        $defs: {
+          GlobListInput: {
+            anyOf: [
+              { type: "string" },
+              { type: "array", items: { type: "string" } },
+              { type: "array", items: object({ pattern: { type: "string" } }) },
+            ],
+          },
+        },
+      }
+      const event = yield* run(input, schema)
+
+      expect(event.input).toEqual({
+        globs: ["src/**/*.rs"],
+        single: "src/**/*.rs",
+        objects: [{ pattern: "a" }],
+        nullable: ["src"],
+        scalar: "42",
+        normal: input.normal,
+        nested: { count: 2 },
+      })
+      expect((event.input as typeof input).normal).toBe(input.normal)
+      expect(input.globs).toBe('["src/**/*.rs"]')
+    }),
+  )
+
   it.effect("repairs tuple positions and rest items while preserving valid array identity", () =>
     Effect.gen(function* () {
       const valid = [2, false]
