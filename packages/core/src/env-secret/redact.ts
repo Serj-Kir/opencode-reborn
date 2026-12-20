@@ -52,6 +52,8 @@ export function create(
   const ordered = Array.from(needles.keys()).toSorted((a, b) => b.length - a.length)
   const maxNeedleLength = ordered[0]?.length ?? 0
   const pattern = new RegExp(ordered.map(escapeRegExp).join("|"), "g")
+  // Reused across chunks: the pattern rarely changes, and compiling a large alternation per chunk is costly.
+  const windowPattern = new RegExp(pattern.source, "g")
 
   const text = (input: string) => {
     if (input.length < MIN_SECRET_LENGTH) return input
@@ -94,11 +96,11 @@ export function create(
     const bodyStart = prefix.length
     const bodyEnd = bodyStart + body.length
     const emitLeading = options?.emitLeading ?? true
-    const matcher = new RegExp(pattern.source, "g")
+    windowPattern.lastIndex = 0
     let out = ""
     let cursor = bodyStart
 
-    for (let match = matcher.exec(full); match !== null; match = matcher.exec(full)) {
+    for (let match = windowPattern.exec(full); match !== null; match = windowPattern.exec(full)) {
       const start = match.index
       const end = start + match[0].length
       if (end <= bodyStart) continue
