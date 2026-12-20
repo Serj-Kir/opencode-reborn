@@ -139,6 +139,33 @@ describe("find", () => {
     ])
   })
 
+  test("paints multiple ranges and leaves unmatched chunks untouched", () => {
+    const chunks = [chunk("a1"), chunk("plain"), chunk("b2b3"), chunk("tail")]
+    const ranges = [
+      { start: 0, end: 1 },
+      { start: 7, end: 8 },
+      { start: 9, end: 10 },
+      { start: 13, end: 14 },
+    ]
+    const painted = paintChunks(chunks, ranges, (piece, range) => ({
+      ...piece,
+      start: range.start,
+    }))
+    expect(painted.map((piece) => [piece.text, piece.start])).toEqual([
+      ["a", 0],
+      ["1", undefined],
+      ["plain", undefined],
+      ["b", 7],
+      ["2", undefined],
+      ["b", 9],
+      ["3", undefined],
+      ["ta", undefined],
+      ["i", 13],
+      ["l", undefined],
+    ])
+    expect(painted[2]).toBe(chunks[1])
+  })
+
   test("finds the wrapped row that shows an offset", () => {
     const text = "alpha beta gamma\nsecond"
     // Wrapped at 11 columns: "alpha beta " | "gamma" | "second".
