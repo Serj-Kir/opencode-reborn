@@ -5,6 +5,7 @@ import type { Context } from "@opencode/plugin/effect/plugin"
 import type { SessionHooks, SessionRequestMessage } from "@opencode/plugin/effect/session"
 import { AbsolutePath } from "@opencode/schema/schema"
 import { FSUtil } from "@opencode/util/fs-util"
+import { Wildcard } from "../../util/wildcard.js"
 import { Effect, Option, Schema } from "effect"
 import { Agent } from "../../agent.js"
 import { Config } from "../../config.js"
@@ -12,6 +13,7 @@ import { Environment } from "../../environment/index.js"
 import { FileAccess } from "../../file-access.js"
 import { Location } from "../../location.js"
 import { Model } from "../../model.js"
+import { Permission } from "../../permission.js"
 import { Session } from "../../session.js"
 import { SubagentDepth } from "../../session/subagent-depth.js"
 import { toolFailure } from "../runtime.js"
@@ -41,6 +43,20 @@ const PromptInput = Schema.Struct({
   queue: Schema.optionalKey(Schema.Boolean).annotate({ description: "Wait until the session's current work is done." }),
 })
 
+const createPermission = "opencode_session_create"
+
+/** Caller rules that narrow another agent, including specific allows that follow a broader restriction. */
+function restrictive(rules: Permission.Ruleset): Permission.Ruleset {
+  const narrowed: Permission.Rule[] = []
+  return rules.filter((rule) => {
+    if (rule.effect !== "allow") {
+      narrowed.push(rule)
+      return true
+    }
+    return narrowed.some((prior) => Wildcard.match(rule.action, prior.action))
+  })
+}
+
 export const Plugin = {
   id: "opencode.tool.cross-session",
   effect: Effect.fn("CrossSessionTools.Plugin")(function* (ctx: Context) {
@@ -50,6 +66,8 @@ export const Plugin = {
     const models = yield* Model.Service
     const fs = yield* FSUtil.Service
     const environment = yield* Environment.Service
+    const access = yield* FileAccess.Service
+    const permission = yield* Permission.Service
 
     // A prompt from another session reads like one from the user, so say where it came from and that it needs no reply.
     // https://github.com/anomalyco/opencode/pull/67208 (`metadata.origin`) replaces this note and key once it lands.
@@ -97,27 +115,47 @@ export const Plugin = {
           execute: (input, context) =>
             Effect.gen(function* () {
               const from = yield* caller(context.sessionID)
+              const fromAgent = from.agent === undefined ? undefined : yield* agents.get(from.agent)
+              const depth = (yield* SubagentDepth.level(from, sessions)) + 1
               const directory = AbsolutePath.make(
                 FileAccess.resolvePath(from.location.directory, input.directory?.trim() ?? "."),
               )
               if (!(yield* fs.isDir(directory)))
                 return yield* new ToolFailure({ message: `Directory does not exist: ${directory}` })
-              const agent = yield* agents.resolve(input.agent)
+              const target = yield* access.resolve({ path: directory, kind: "directory" })
+              const agent = yield* agents.resolve(input.agent ?? from.agent)
               if (agent === undefined || agent.hidden || agent.mode === "subagent")
                 return yield* new ToolFailure({ message: `Agent ${input.agent ?? "default"} can't run a session.` })
+              yield* permission.assert({
+                action: createPermission,
+                resources: [agent.id],
+                save: [agent.id],
+                ...Permission.invocation(context),
+              })
+              if (target.externalDirectory) {
+                const worktrees = yield* ctx.worktree
+                  .list({ projectID: ctx.location.project.id })
+                  .pipe(Effect.orElseSucceed(() => []))
+                if (!worktrees.some((worktree) => FSUtil.contains(worktree.directory, directory)))
+                  yield* access.authorizeExternal([target], context)
+              }
               const model =
                 input.model === undefined
                   ? from.model
                   : yield* Model.resolveRef(models, input.model).pipe(
                       Effect.mapError((error) => new ToolFailure({ message: error.reason })),
                     )
+              const permissions = [
+                ...(fromAgent !== undefined && fromAgent.id !== agent.id ? restrictive(fromAgent.permissions) : []),
+                ...(from.permissions ?? []),
+              ]
               const session = yield* sessions.create({
                 location: Location.Ref.make({ directory }),
                 agent: agent.id,
                 ...(input.title === undefined ? {} : { title: input.title }),
                 ...(model === undefined ? {} : { model }),
-                // A session with restricted permissions can't create an unrestricted one.
-                ...(from.permissions === undefined ? {} : { permissions: from.permissions }),
+                ...(permissions.length === 0 ? {} : { permissions }),
+                metadata: SubagentDepth.metadata(depth),
               })
               if (input.prompt !== undefined)
                 yield* sessions.prompt({ sessionID: session.id, text: input.prompt, metadata: metadata(from.id) })
