@@ -2,6 +2,21 @@
 
 Release notes for OpenCode V2, newest first.
 
+## v2.7.0-fork.3 — 2026-12-20
+
+Fork release that syncs with upstream OpenCode V2.6.6 and includes performance improvements across the core and TUI.
+
+### Highlights
+
+- **Upstream V2.6.6 Sync**: merged 206 upstream commits into the fork while preserving native tools by default, batched shell `commands`, and fork update/release channels.
+- **Upstream Desktop & Web Changes**: adopts GUI plugin support on Web and remote servers, refined sidebar headers and grouping, infinite scroll in the Media panel, and the upstream desktop startup, rendering, scrolling, and background CPU improvements.
+- **Core Hot Path Optimizations**: avoids deep-cloning tool schemas when no session hooks are active, caches compiled wildcard regexes for permission checks, and reuses the env-secret redaction regex across streaming shell output chunks.
+- **TUI Search Optimizations**: indexes find match counts by message instead of rescanning all matches per row, and paints search ranges with a linear chunk scan.
+
+### Maintenance
+
+- Update package versions to `2.7.0-fork.3` and refresh README install links.
+
 ## v2.7.0-fork.2 — 2026-12-19
 
 Fork release that moves update checks and installation to the OpenCode Reborn GitHub Releases.
