@@ -284,7 +284,8 @@ export class RunScrollbackStream {
 
       this.flushPendingSpacer(active)
       active.surface.commitRows(active.committedRows, targetRows, {
-        trailingNewline: done && targetRows === active.surface.height ? trailingNewline : false,
+        // Rows committed before the end are followed by another row, so they end their line.
+        trailingNewline: done ? trailingNewline : true,
       })
       active.committedRows = targetRows
       active.rendered = true
@@ -308,7 +309,8 @@ export class RunScrollbackStream {
 
       this.flushPendingSpacer(active)
       active.surface.commitRows(active.committedRows, targetRows, {
-        trailingNewline: done && targetRows === active.surface.height ? trailingNewline : false,
+        // Rows committed before the end are followed by another row, so they end their line.
+        trailingNewline: done ? trailingNewline : true,
       })
       active.committedRows = targetRows
       active.rendered = true
