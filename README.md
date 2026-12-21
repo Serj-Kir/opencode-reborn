@@ -43,7 +43,7 @@ Download the latest Linux x64 headless build from [Releases](https://github.com/
 
 ```bash
 curl -L -o opencode-linux-x64-headless.tar.gz \
-  https://github.com/Serj-Kir/opencode-reborn/releases/download/v2.7.0-fork.4/opencode-linux-x64-headless.tar.gz
+  https://github.com/Serj-Kir/opencode-reborn/releases/download/v2.7.0-fork.5/opencode-linux-x64-headless.tar.gz
 tar -xzf opencode-linux-x64-headless.tar.gz
 install -m 755 opencode ~/.local/bin/opencode
 opencode --version
@@ -64,7 +64,7 @@ To build a standalone headless CLI binary for the current platform:
 
 ```bash
 cd packages/cli
-OPENCODE_VERSION=2.7.0-fork.4 OPENCODE_CHANNEL=latest \
+OPENCODE_VERSION=2.7.0-fork.5 OPENCODE_CHANNEL=latest \
   bun run script/build.ts --single --skip-install --skip-web-ui
 ./dist/cli-$(uname -m)-*/bin/opencode --version
 ```
