@@ -132,7 +132,10 @@ const normalizePath = (value: string, environment: Environment.Interface) => {
 }
 
 const isInvalidPattern = (stderr: string) =>
-  stderr.includes("regex parse error") || stderr.includes("error parsing regex")
+  stderr.includes("regex parse error") ||
+  stderr.includes("error parsing regex") ||
+  stderr.includes("not allowed in a regex") ||
+  stderr.includes("compiled regex exceeds size limit")
 
 const layer = Layer.effect(
   Service,

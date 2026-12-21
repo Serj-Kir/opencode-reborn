@@ -261,6 +261,24 @@ describe("search tools", () => {
     ),
   )
 
+  it.live("reports ripgrep pattern compilation failures as invalid regex", () =>
+    withTempDir((tmp) =>
+      withTools(tmp.path, (registry) =>
+        Effect.forEach(["foo\\nbar", "a{1000}{1000}{1000}"], (pattern) =>
+          executeTool(registry, call("grep", { pattern })).pipe(
+            Effect.tap((result) =>
+              Effect.sync(() => {
+                expect(result).toMatchObject({ status: "error", error: { type: "tool.execution" } })
+                if (result.status !== "error" || !result.error) return
+                expect(result.error.message).toStartWith("Invalid regex pattern:")
+              }),
+            ),
+          ),
+        ),
+      ),
+    ),
+  )
+
   it.live("requires external_directory approval for external grep files and directories", () =>
     Effect.acquireUseRelease(
       Effect.promise(() => Promise.all([tmpdir(), tmpdir()])),
