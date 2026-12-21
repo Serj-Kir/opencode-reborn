@@ -2,6 +2,23 @@
 
 Release notes for OpenCode V2, newest first.
 
+## v2.7.0-fork.6 — 2026-12-20
+
+Fork release with 54 upstream issue fixes and updated Windows builds.
+
+### Highlights
+
+- **54 Upstream Issue Fixes**: fixed session/storage, tool runtime, AI provider, TUI, desktop, CLI, installer, and process-daemon issues while keeping fork behavior and native tools by default.
+- **Session & Storage**: recover stale delivered inbox items, preserve subagent reports through revert, settle abandoned subagent jobs, retain blob bytes when remove fails to commit, reconcile project rows and worktrees across git root changes, adopt snapshot stores when folders move, and keep compaction attachments and recent text accurate.
+- **Providers & AI**: honor gateway `display_name` and token limits for OpenAI/LiteLLM discovery, merge consecutive OpenAI Chat user messages, repair common malformed tool-call JSON, ignore unknown transcription usage shapes, report Google account verification errors, and redact sensitive Code Mode trace arguments.
+- **TUI & Desktop**: fix TUI startup provider flashing, slash-command handling, permission pattern scrolling, Windows/Linux desktop reveal, file-tree scrolling, audio playback, ARIA roles, Russian localization, spellcheck, and changelog wrapping.
+- **CLI, Service & Permissions**: add `OPENCODE_DATA_DIR` / `CACHE_DIR` / `LOG_DIR` / `STATE_DIR` overrides, keep permission hook denies final, cap shell output files, bound PTY waits and cleanup paths, improve musl detection, and fix `opencode run` separators and title scheduling.
+- **Windows Builds**: publish standard and baseline Windows x64 headless builds rebuilt from this release.
+
+### Maintenance
+
+- Update package versions to `2.7.0-fork.6` and refresh README install links.
+
 ## v2.7.0-fork.5 — 2026-12-20
 
 Fork release that syncs 149 upstream commits and fixes session validation, inbox delivery, TUI streaming, and Code Mode guidance.
