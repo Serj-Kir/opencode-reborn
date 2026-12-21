@@ -38,7 +38,7 @@ const skipRipgrep = process.argv.includes("--skip-ripgrep")
 const solidPlugin = createSolidTransformPlugin()
 const releaseNotes =
   process.env.OPENCODE_RELEASE_NOTES ??
-  changelogNotes(await Bun.file(path.resolve(dir, "../../../CHANGELOG.md")).text().catch(() => ""), Script.version)
+  changelogNotes(await Bun.file(path.resolve(dir, "../../CHANGELOG.md")).text().catch(() => ""), Script.version)
 const highlights = Script.preview ? undefined : embed(releaseNotes)
 const releaseAssets = new Map<string, Promise<Map<string, string>>>()
 const modelsSnapshot = modelsSnapshotPlugin(await bundledModelsSnapshot())

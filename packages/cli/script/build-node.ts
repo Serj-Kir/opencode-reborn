@@ -34,7 +34,7 @@ const skipWebUi = process.argv.includes("--skip-web-ui")
 const appArchiveOnly = process.argv.includes("--app-archive-only")
 const releaseNotes =
   process.env.OPENCODE_RELEASE_NOTES ??
-  changelogNotes(await Bun.file(path.resolve(dir, "../../../CHANGELOG.md")).text().catch(() => ""), Script.version)
+  changelogNotes(await Bun.file(path.resolve(dir, "../../CHANGELOG.md")).text().catch(() => ""), Script.version)
 const highlights = Script.preview ? undefined : embed(releaseNotes)
 const requestedArchive = process.env.OPENCODE_APP_ARCHIVE
 const archivePath = requestedArchive ? path.resolve(dir, requestedArchive) : undefined
