@@ -2319,7 +2319,7 @@ You are NO LONGER in Plan mode. The previous Plan restrictions no longer apply. 
         expect(texts(request)).toEqual([unrelated, "Create a file"])
         const context = yield* s.context
         expect(context).toContainEqual(expect.objectContaining({ type: "synthetic", text: legacyEnter }))
-        expect(context.map(SessionRecentText.messageToText).join("\n")).not.toContain(legacyEnter)
+        expect(context.map((message) => SessionRecentText.messageToText(message)).join("\n")).not.toContain(legacyEnter)
       })
 
       scenario(`resumes a legacy Build session in Plan (${tag})`, function* (s) {
@@ -2334,8 +2334,8 @@ You are NO LONGER in Plan mode. The previous Plan restrictions no longer apply. 
         expect(texts(request)).toEqual([legacyLeave])
         const context = yield* s.context
         expect(context).toContainEqual(expect.objectContaining({ type: "synthetic", text: legacyLeave }))
-        expect(context.map(SessionRecentText.messageToText)).toContain(`[User]: ${legacyLeave}`)
-        expect(context.map(SessionRecentText.messageToText)).not.toContain(`[Synthetic context]: ${legacyLeave}`)
+        expect(context.map((message) => SessionRecentText.messageToText(message))).toContain(`[User]: ${legacyLeave}`)
+        expect(context.map((message) => SessionRecentText.messageToText(message))).not.toContain(`[Synthetic context]: ${legacyLeave}`)
       })
     }
 
