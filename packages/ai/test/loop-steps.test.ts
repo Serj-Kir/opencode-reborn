@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
+import { Effect } from "effect"
 import { ai, StreamEvent, Message, Usage } from "../src/effect.js"
+import { parseToolInput } from "../src/protocols/shared.js"
 import { responseOf } from "./lib/response.js"
 import { addUsage, nextRequest, pendingCalls } from "../src/loop.js"
 import { OpenAIChat } from "../src/protocols/openai-chat.js"
@@ -15,6 +17,17 @@ const cutOff = (...events: ReadonlyArray<StreamEvent>) =>
 const read = StreamEvent.toolCall({ id: "call-1", name: "read_file", input: { path: "a.txt" } })
 const hosted = StreamEvent.toolCall({ id: "call-2", name: "web_search", input: {}, providerExecuted: true })
 const invalid = StreamEvent.toolInputError({ id: "call-4", name: "read_file", raw: '{"path": "a' })
+
+describe("tool input JSON repair", () => {
+  test("escapes quotes inside string values and invalid escapes", async () => {
+    const command = await Effect.runPromise(
+      parseToolInput("test", "shell", '{"command": "grep -n "pattern" file.js"}'),
+    )
+    expect(command).toEqual({ command: 'grep -n "pattern" file.js' })
+    const code = await Effect.runPromise(parseToolInput("test", "shell", '{"code": "grep tool\\.js"}'))
+    expect(code).toEqual({ code: "grep tool\\.js" })
+  })
+})
 
 describe("pendingCalls", () => {
   test("returns client calls and skips provider-executed ones", () => {

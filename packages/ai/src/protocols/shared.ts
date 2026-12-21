@@ -246,9 +246,70 @@ export const eventError = (route: string, message: string, body?: string, cause?
     reason: new AIError.InvalidOutput({ route, message, body, cause, code: reportedCode(body, undefined) }),
   })
 
+// Models sometimes emit unescaped quotes inside string values or backslash escapes JSON does not define.
+// Repair only those mistakes, keeping the original input untouched when it is already valid JSON.
+function repairJson(input: string) {
+  let out = ""
+  let inString = false
+  for (let i = 0; i < input.length; i++) {
+    const char = input[i]!
+    if (!inString) {
+      if (char === '"') inString = true
+      out += char
+      continue
+    }
+    if (char === "\\") {
+      const next = input[i + 1]
+      if (next === "u") {
+        const hex = input.slice(i + 2, i + 6)
+        if (/^[0-9a-fA-F]{4}$/.test(hex)) {
+          out += char + next + hex
+          i += 5
+          continue
+        }
+      }
+      if (next !== undefined && `"\\/bfnrt`.includes(next)) {
+        out += char + next
+        i++
+        continue
+      }
+      out += "\\\\"
+      continue
+    }
+    if (char === '"') {
+      let next = i + 1
+      while (next < input.length && /\s/.test(input[next]!)) next++
+      const following = input[next]
+      if (following === undefined || following === "," || following === "}" || following === "]" || following === ":") {
+        inString = false
+        out += char
+        continue
+      }
+      out += '\\"'
+      continue
+    }
+    out += char
+  }
+  return out
+}
+
 export const parseJson = (route: string, input: string, message: string) =>
   Effect.try({
-    try: () => decodeJson(input),
+    try: () => {
+      try {
+        return decodeJson(input)
+      } catch (cause) {
+        const repaired = repairJson(input)
+        if (repaired !== input) {
+          try {
+            return decodeJson(repaired)
+          } catch {
+            // Report the original parse error below.
+          }
+        }
+        throw cause
+      }
+    },
     catch: (cause) => eventError(route, message, input, cause),
   })
 
