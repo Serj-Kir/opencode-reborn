@@ -183,6 +183,28 @@ describe("GatewayDiscoveryPlugin", () => {
     }),
   )
 
+  it.effect("uses gateway names and limits for models whose provider prefix is unknown", () =>
+    Effect.gen(function* () {
+      const acmeGateway = yield* gateway
+      acmeGateway.state.list = [
+        {
+          id: "group/deepseek-v4-pro",
+          display_name: "Group DeepSeek",
+          max_input_tokens: 64_000,
+          max_output_tokens: 8_192,
+        },
+      ]
+      yield* configure({ providers: { "acme-ai": acme(acmeGateway.origin) } })
+      yield* catalog()
+      yield* install()
+
+      expect(yield* discovered("group/deepseek-v4-pro")).toMatchObject({
+        name: "Group DeepSeek",
+        limit: { context: 64_000, input: 64_000, output: 8_192 },
+      })
+    }),
+  )
+
   it.live("lists an in-house gateway's models with the identity's token and models.dev's metadata", () =>
     Effect.gen(function* () {
       const acmeGateway = yield* gateway
@@ -448,6 +470,7 @@ describe("GatewayDiscoveryPlugin", () => {
           data: [
             info("coder", {
               mode: "chat",
+              display_name: "Coder Pro",
               max_input_tokens: 200_000,
               max_output_tokens: 64_000,
               supports_function_calling: true,
@@ -473,6 +496,7 @@ describe("GatewayDiscoveryPlugin", () => {
       yield* install()
 
       expect(yield* discovered("coder")).toMatchObject({
+        name: "Coder Pro",
         capabilities: { tools: true, input: ["text"] },
         limit: { context: 128_000, output: 64_000 },
         cost: [{ input: 3, output: 15, cache: { read: 3, write: 3 } }],

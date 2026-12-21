@@ -369,7 +369,7 @@ export const LiteLLMPlugin = define({
         const pdf = item.modalities?.includes("pdf") ?? false
         providers.models.update(providerID, item.id, (model) => {
           model.modelID = Model.ID.make(item.id)
-          model.name = item.id
+          model.name = item.name ?? item.id
           // Tools and media stay off unless LiteLLM reports them, so a text-only model never receives an image. A model
           // written in config keeps its own when LiteLLM can't report any, as it did before LiteLLM was built in.
           if (!item.plain || !configured.models.has(item.id))

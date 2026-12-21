@@ -30,6 +30,8 @@ const maxPages = 50
 /** A model a gateway lists, with what it reports about it. Anything unset is unknown, not false. */
 export interface Listed {
   readonly id: string
+  /** The name the gateway gives the model, when it reports one. */
+  readonly name?: string
   /** The model the gateway sends it to, when the gateway says. */
   readonly upstream?: string
   /** From a plain list that reports no capabilities, such as LiteLLM's `/v1/models` fallback. */
@@ -76,7 +78,13 @@ const Price = Schema.optional(Schema.NullOr(Schema.String))
 const decodeRejection = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ error: Schema.Struct({ message: Schema.String }) })),
 )
-const decodeID = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.NonEmptyString }))
+const OpenAIModel = Schema.Struct({
+  id: Schema.NonEmptyString,
+  display_name: Schema.optional(Schema.NullOr(Schema.String)),
+  max_input_tokens: Count,
+  max_output_tokens: Count,
+})
+const decodeOpenAI = Schema.decodeUnknownOption(OpenAIModel)
 const OpenAIPage = Schema.Struct({
   data: Schema.Array(Schema.Unknown),
   has_more: Schema.optional(Schema.NullOr(Schema.Boolean)),
@@ -123,6 +131,7 @@ const Deployment = Schema.Struct({
     Schema.NullOr(
       Schema.Struct({
         mode: Schema.optional(Schema.NullOr(Schema.String)),
+        display_name: Schema.optional(Schema.NullOr(Schema.String)),
         max_input_tokens: Count,
         max_output_tokens: Count,
         supports_function_calling: Supports,
@@ -342,11 +351,11 @@ export const GatewayDiscoveryPlugin = define({
         if (!record) continue
         const providerPackage = record.provider.package
         for (const item of state.models) {
-          const known = catalogModel(editor, item.id, providerID)
+          const { model: known, named } = catalogModel(editor, item.id, providerID)
           if (item.chat === false || (known?.type !== undefined && known.type !== "chat")) continue
           editor.models.update(providerID, item.id, (model) => {
             model.modelID = Model.ID.make(item.id)
-            model.name = known?.name ?? item.id
+            model.name = item.name ?? (named ? (known?.name ?? item.id) : item.id)
             const reported = item.modalities?.filter((input) => input !== "text") ?? []
             // models.dev knows the model's inputs, but an OpenAI-compatible gateway carries text and images, and PDFs
             // only when it says so.
@@ -440,8 +449,16 @@ export function fetchModels(
       get(url, OpenAIPage, cursor ? { after: cursor } : {}).pipe(
         Effect.map((page) => {
           const items = page.data
-            .flatMap((raw) => Option.toArray(decodeID(raw)))
-            .map((item): Listed => ({ id: item.id }))
+            .flatMap((raw) => Option.toArray(decodeOpenAI(raw)))
+            .map(
+              (item): Listed => ({
+                id: item.id,
+                ...(item.display_name?.trim() ? { name: item.display_name.trim() } : {}),
+                ...positive("context", item.max_input_tokens),
+                ...positive("input", item.max_input_tokens),
+                ...positive("output", item.max_output_tokens),
+              }),
+            )
           return { items, next: page.has_more ? (page.last_id ?? items.at(-1)?.id) : undefined }
         }),
       ),
@@ -554,8 +571,10 @@ function litellm(deployments: readonly (typeof Deployment.Type)[]) {
     const input = typeof first?.input_cost_per_token === "number" ? perToken(first.input_cost_per_token) : undefined
     const output = typeof first?.output_cost_per_token === "number" ? perToken(first.output_cost_per_token) : undefined
     const upstream = items[0]?.litellm_params?.model
+    const declared = infos.map((info) => info.display_name?.trim()).find(Boolean)
     return {
       id,
+      ...(declared ? { name: declared } : {}),
       ...(typeof upstream === "string" ? { upstream } : {}),
       chat: infos.every((info) => !info.mode || chatModes.has(info.mode)),
       ...positive("context", least(infos.map((info) => info.max_input_tokens))),

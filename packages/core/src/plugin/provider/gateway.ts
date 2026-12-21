@@ -92,8 +92,10 @@ export function catalogModel(editor: ProviderEditor, id: string, self: string) {
   const prefix = slash > 0 && !id.startsWith("@") ? id.slice(0, slash) : undefined
   const bare = slash > 0 ? id.slice(slash + 1) : id
   const own = prefix ? (catalogAliases[prefix] ?? prefix) : undefined
+  const named = prefix === undefined || (own !== undefined && editor.get(Provider.ID.make(own)) !== undefined)
   const catalogs = [...(own ? [own] : []), ...makers.filter((maker) => maker !== own)].filter((item) => item !== self)
-  return [id, bare]
+  const model = [id, bare]
     .flatMap((candidate) => catalogs.map((catalog) => editor.get(Provider.ID.make(catalog))?.models.get(candidate)))
     .find((model) => model !== undefined && model.enabled)
+  return { model, named }
 }
