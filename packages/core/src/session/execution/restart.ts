@@ -912,6 +912,7 @@ export const layer = (options?: Options) =>
           shell,
           jobs,
           sessions: notices,
+          bus,
           sessionID: recovery.sessionID,
           info: info.value,
           notificationID: background.notificationID,
@@ -964,6 +965,7 @@ export const layer = (options?: Options) =>
               shell,
               jobs,
               sessions: notices,
+              bus,
               sessionID,
               info,
             })
