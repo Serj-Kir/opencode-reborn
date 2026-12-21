@@ -550,51 +550,28 @@ fn lower_native_options(
     }
 }
 
-fn user_content_parts(content: Value) -> Vec<Value> {
-    match content {
-        Value::String(text) if text.is_empty() => Vec::new(),
+/// Templates that need an assistant turn after a tool (Mistral's) also reject two user messages in a row, which a turn
+/// that failed before answering leaves behind, so with `strict` those merge.
+fn push_user(out: &mut Vec<Value>, content: Value, strict: bool) {
+    let previous = out
+        .last_mut()
+        .filter(|last| strict && last.get("role").and_then(Value::as_str) == Some("user"))
+        .and_then(|last| last.get_mut("content"));
+    let Some(previous) = previous else {
+        out.push(json!({ "role": "user", "content": content }));
+        return;
+    };
+    let as_parts = |value: Value| match value {
         Value::String(text) => vec![json!({ "type": "text", "text": text })],
         Value::Array(parts) => parts,
         other => vec![other],
-    }
-}
-
-fn merge_user_content(previous: Value, next: Value) -> Value {
-    match (previous, next) {
-        (Value::String(previous), Value::String(next)) => {
-            if previous.is_empty() {
-                return Value::String(next);
-            }
-            if next.is_empty() {
-                return Value::String(previous);
-            }
-            Value::String(format!("{previous}\n\n{next}"))
+    };
+    *previous = match (std::mem::take(previous), content) {
+        (Value::String(before), Value::String(after)) => {
+            Value::String(format!("{before}\n{after}"))
         }
-        (previous, next) => {
-            let mut parts = user_content_parts(previous);
-            let mut next_parts = user_content_parts(next);
-            if parts.is_empty() {
-                return Value::Array(next_parts);
-            }
-            if next_parts.is_empty() {
-                return Value::Array(parts);
-            }
-            parts.push(json!({ "type": "text", "text": "\n\n" }));
-            parts.append(&mut next_parts);
-            Value::Array(parts)
-        }
-    }
-}
-
-fn push_user_message(out: &mut Vec<Value>, content: Value) {
-    if let Some(last) = out.last_mut().and_then(Value::as_object_mut)
-        && last.get("role").and_then(Value::as_str) == Some("user")
-    {
-        let previous = last.remove("content").unwrap_or(Value::Null);
-        last.insert("content".into(), merge_user_content(previous, content));
-        return;
-    }
-    out.push(json!({ "role": "user", "content": content }));
+        (before, after) => Value::Array([as_parts(before), as_parts(after)].concat()),
+    };
 }
 
 fn lower_messages(
@@ -771,6 +748,8 @@ fn lower_messages(
                     continue;
                 }
                 let part = wrapped_system_update(sys);
+                // Sent as a user message, the update needs the same bridge after a tool result as a prompt.
+                bridge_tools(&mut out);
                 let cache_ctrl = cache_budget
                     .as_deref_mut()
                     .and_then(|b| b.take(part.cache.as_ref()));
@@ -867,7 +846,7 @@ fn lower_messages(
                 } else {
                     Value::Array(parts)
                 };
-                push_user_message(&mut out, content);
+                push_user(&mut out, content, require_assistant_after_tool);
             }
             Message::Assistant(assistant) => {
                 // Skip reasoning-only / whitespace-only assistant messages without burning cache markers.
@@ -2144,6 +2123,8 @@ pub struct ParserState {
     finished_tool_events: Vec<StreamEvent>,
     next_tool_index: usize,
     latest_tool_index: Option<usize>,
+    /// Where a wire `index` reused by a call with a new `id` now points, so its later chunks follow that call.
+    tool_index_aliases: BTreeMap<usize, usize>,
     usage: Option<Usage>,
     finish: Option<FinishDetails>,
     stream_phase: StreamPhase,
@@ -2171,6 +2152,7 @@ impl ParserState {
             finished_tool_events: Vec::new(),
             next_tool_index: 0,
             latest_tool_index: None,
+            tool_index_aliases: BTreeMap::new(),
             usage: None,
             finish: None,
             stream_phase: StreamPhase::Active,
@@ -2479,7 +2461,24 @@ impl ParserState {
             self.latest_tool_index.unwrap_or(position)
         };
         let fallback_id = self.tool_id_at(fallback);
-        let index = tc.index.or(matched).unwrap_or_else(|| {
+        // Some (Ollama) send every parallel call at the same `index`, each with a new `id`: that `index` then names
+        // the newest call.
+        let wire = tc.index.map(|index| {
+            self.tool_index_aliases
+                .get(&index)
+                .copied()
+                .unwrap_or(index)
+        });
+        let reused = match (tc_id, wire.and_then(|index| self.tool_id_at(index))) {
+            (Some(id), Some(occupant)) => occupant != id,
+            _ => false,
+        };
+        let slot = if reused {
+            Some(matched.unwrap_or(self.next_tool_index))
+        } else {
+            wire
+        };
+        let index = slot.or(matched).unwrap_or_else(|| {
             if let (Some(id), Some(existing)) = (tc_id, fallback_id)
                 && existing != id
             {
@@ -2488,6 +2487,9 @@ impl ParserState {
                 fallback
             }
         });
+        if let (true, Some(raw)) = (reused, tc.index) {
+            self.tool_index_aliases.insert(raw, index);
+        }
 
         self.latest_tool_index = Some(index);
         self.next_tool_index = self.next_tool_index.max(index + 1);
@@ -2935,6 +2937,41 @@ mod tests {
             .try_model("gpt-4.1-mini")
             .unwrap();
         ParserState::from_request(&Request::prompt(model, "hi"))
+    }
+
+    #[test]
+    fn keeps_parallel_calls_apart_when_each_new_id_reuses_index_zero() {
+        let mut state = test_state();
+        let mut out = VecDeque::new();
+        for chunk in [
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_paris","function":{"name":"lookup","arguments":"{\"city\":\"Paris\"}"}}]}}]}"#,
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_london","function":{"name":"lookup","arguments":"{\"city\":\""}}]}}]}"#,
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"London\"}"}}]}}]}"#,
+            r#"{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}"#,
+        ] {
+            state.step_str_into(chunk, &mut out).unwrap();
+        }
+        out.extend(state.finalize().unwrap());
+        let calls: Vec<_> = out
+            .iter()
+            .filter_map(|event| match event {
+                StreamEvent::ToolCall(call) => Some((call.id.clone(), call.input.clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            calls,
+            [
+                (
+                    "call_paris".to_owned(),
+                    serde_json::json!({ "city": "Paris" })
+                ),
+                (
+                    "call_london".to_owned(),
+                    serde_json::json!({ "city": "London" })
+                ),
+            ]
+        );
     }
 
     #[test]

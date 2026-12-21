@@ -19,18 +19,15 @@ pub const FLAGS: &[&str] = &[
     "home_memory",
     "project_overlay",
     "opencode_api",
-    "idle_compaction",
     "compaction_jobs",
     "sqlite_fts",
     "portkey",
     "bifrost",
-    "identity_status",
     "browser_stream_tunnel",
     "rich_media",
     "mcp_apps",
     "no_project",
     "sidebar_multi_select",
-    "env_secrets",
 ];
 
 /// Flags only their own name turns on: `all`, `all_flags` and the build default leave them off.
@@ -38,9 +35,7 @@ pub const OPT_IN_ONLY: &[&str] = &[
     "todo",
     "codemode_wait",
     "full_codemode",
-    "env_secrets",
     "model_speeds",
-    "idle_compaction",
 ];
 
 /// Flags that stay off outside local and dev builds, whatever turns them on.

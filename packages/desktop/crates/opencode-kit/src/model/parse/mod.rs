@@ -129,10 +129,6 @@ pub fn parse_message(m: &Value) -> Option<Message> {
         "user" => {
             inbox::forget_inbox_payload(&id);
             super::attachment::record_user_files(&id, &m["files"]);
-            let secrets = super::parse_attached_secrets(&m["metadata"]);
-            if !secrets.is_empty() {
-                super::set_user_secrets(&id, secrets);
-            }
             if let Some(agent) = m["metadata"]["agent"].as_str().filter(|a| !a.is_empty()) {
                 super::set_user_agent(&id, agent);
             }

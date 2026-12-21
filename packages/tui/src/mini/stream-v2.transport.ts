@@ -146,8 +146,9 @@ type State = {
   finishedTools: Set<string>
   toolMessages: Set<string>
   quietText: Map<string, Array<{ partID: string; text: string }>>
-  // Quiet text is withheld until a step settles, so track what was already shown by a projection.
-  displayedText: Map<string, string>
+  // Replies whose text already rendered with tools hidden. Settlement and the live terminal event can both reach a
+  // reply, in either order; only the first renders it.
+  quietRendered: Set<string>
   skillMessages: Set<string>
   shellCommands: Map<string, string>
   shellStarted: Set<string>
@@ -507,7 +508,7 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
     finishedTools: new Set(),
     toolMessages: new Set(),
     quietText: new Map(),
-    displayedText: new Map(),
+    quietRendered: new Set(),
     skillMessages: new Set(),
     shellCommands: new Map(),
     shellStarted: new Set(),
@@ -697,48 +698,35 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
     state.quietText.delete(messageID)
   }
 
-  const bufferQuietText = (messageID: string, partID: string, text: string) => {
+  const bufferQuietText = (messageID: string, partID: string, text: string, replace: boolean) => {
     if (!text || state.toolMessages.has(messageID)) return
     const parts = state.quietText.get(messageID) ?? []
     const current = parts.find((part) => part.partID === partID)
     if (current) {
-      current.text = text
+      current.text = replace ? text : current.text + text
       return
     }
     parts.push({ partID, text })
     state.quietText.set(messageID, parts)
   }
 
-  const displayedKey = (messageID: string, partID: string) => state.fragments.key({ messageID, partID })
-  const markDisplayed = (messageID: string, partID: string, text: string) => {
-    const key = displayedKey(messageID, partID)
-    if (text.length > (state.displayedText.get(key)?.length ?? 0)) state.displayedText.set(key, text)
-  }
-  const undisplayedText = (messageID: string, partID: string, text: string) => {
-    const displayed = state.displayedText.get(displayedKey(messageID, partID)) ?? ""
-    return text.length > displayed.length ? text.slice(displayed.length) : ""
-  }
-
   const flushQuietText = (messageID: string) => {
     const parts = state.quietText.get(messageID)
     state.quietText.delete(messageID)
-    if (!parts || state.toolMessages.has(messageID)) return
-    const commits = parts.flatMap((part) => {
-      const text = undisplayedText(messageID, part.partID, part.text)
-      if (!text) return []
-      markDisplayed(messageID, part.partID, part.text)
-      return [
-        {
+    if (!parts || state.toolMessages.has(messageID) || state.quietRendered.has(messageID)) return
+    state.quietRendered.add(messageID)
+    write(
+      parts
+        .filter((part) => part.text)
+        .map((part) => ({
           kind: "assistant" as const,
           source: "assistant" as const,
-          text,
+          text: part.text,
           phase: "progress" as const,
           messageID,
           partID: part.partID,
-        },
-      ]
-    })
-    if (commits.length > 0) write(commits)
+        })),
+    )
   }
 
   const renderTool = (messageID: string, item: SessionMessageAssistantTool, render = true) => {
@@ -869,6 +857,10 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
     state.messageIDs.add(message.id)
     const hasTools = message.content.some((item) => item.type === "tool")
     if (hasTools) rememberToolMessage(message.id)
+    // With tools hidden, live text was buffered rather than rendered, so a finished reply renders whole, once, and
+    // drops its buffer. A running one is left to the live terminal event.
+    const quiet = !showTools() && !hasTools && render
+    const quietWhole = quiet && message.time.completed !== undefined && !state.quietRendered.has(message.id)
     let textOrdinal = 0
     let reasoningOrdinal = 0
     for (const item of message.content) {
@@ -876,24 +868,18 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
         const fragment = fragmentRef(message.id, "text", textOrdinal++)
         const visible = render && (showTools() || !hasTools)
         const update = state.fragments.project(fragment, item.text, visible)
-        if (!visible) continue
-        const text = showTools()
-          ? item.text.length > update.previous.length
-            ? item.text.slice(update.previous.length)
-            : ""
-          : undisplayedText(message.id, fragment.partID, item.text)
-        if (!text) continue
-        if (!showTools()) markDisplayed(message.id, fragment.partID, item.text)
-        write([
-          {
-            kind: "assistant",
-            source: "assistant",
-            text,
-            phase: "progress",
-            messageID: message.id,
-            partID: fragment.partID,
-          },
-        ])
+        const text = !quiet ? item.text.slice(update.previous.length) : quietWhole ? item.text : ""
+        if (visible && text)
+          write([
+            {
+              kind: "assistant",
+              source: "assistant",
+              text,
+              phase: "progress",
+              messageID: message.id,
+              partID: fragment.partID,
+            },
+          ])
         continue
       }
       if (item.type === "reasoning") {
@@ -913,6 +899,10 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
         continue
       }
       renderTool(message.id, item, render)
+    }
+    if (quietWhole) {
+      state.quietRendered.add(message.id)
+      state.quietText.delete(message.id)
     }
     if (message.error && !state.errors.has(message.id)) {
       state.errors.add(message.id)
@@ -1067,8 +1057,7 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
     if (!current(attempt)) return
     const client = attempt.client
     if (catalogEvents.has(event.type)) {
-      if (input.location && event.location && event.location.directory !== input.location.directory)
-        return
+      if (input.location && event.location && event.location.directory !== input.location.directory) return
       void refreshCatalog(attempt)
       return
     }
@@ -1228,10 +1217,9 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
     }
     if (event.type === "session.text.delta") {
       const fragment = fragmentRef(event.data.assistantMessageID, "text", event.data.ordinal)
-      const update = state.fragments.delta(fragment, event.data.delta)
-      if (!update) return
+      if (!state.fragments.delta(fragment, event.data.delta)) return
       if (!showTools()) {
-        bufferQuietText(event.data.assistantMessageID, fragment.partID, update.text)
+        bufferQuietText(event.data.assistantMessageID, fragment.partID, event.data.delta, false)
         return
       }
       write([
@@ -1252,7 +1240,7 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
         event.data.text,
       )
       if (!showTools()) {
-        bufferQuietText(event.data.assistantMessageID, update.partID, update.text)
+        bufferQuietText(event.data.assistantMessageID, update.partID, event.data.text, true)
         return
       }
       if (event.data.text.length > update.previous.length)
@@ -1758,7 +1746,7 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
       state.finishedTools.clear()
       state.toolMessages.clear()
       state.quietText.clear()
-      state.displayedText.clear()
+      state.quietRendered.clear()
       state.skillMessages.clear()
       state.shellCommands.clear()
       state.shellStarted.clear()
@@ -1797,7 +1785,6 @@ export async function createSessionTransport(input: StreamInput): Promise<Sessio
             if (restored.type === "append") {
               if (restored.suffix)
                 input.footer.append(restored.suffix === text ? row.commit : { ...row.commit, text: restored.suffix })
-              markDisplayed(row.commit.messageID, row.commit.partID, text)
               continue
             }
           }

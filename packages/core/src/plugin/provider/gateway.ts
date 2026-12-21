@@ -87,7 +87,7 @@ export const chatAuth = Effect.fnUntraced(function* (
  * A gateway's model ID's entry on models.dev, from the catalog a `<provider>/` prefix names, then the model makers'.
  * A Portkey-style `@<slug>/` prefix names no catalog. `self`, the gateway's own provider, is never looked in.
  */
-export function catalogModel(editor: ProviderEditor, id: string, self: string) {
+function catalogLookup(editor: ProviderEditor, id: string, self: string) {
   const slash = id.indexOf("/")
   const prefix = slash > 0 && !id.startsWith("@") ? id.slice(0, slash) : undefined
   const bare = slash > 0 ? id.slice(slash + 1) : id
@@ -98,4 +98,12 @@ export function catalogModel(editor: ProviderEditor, id: string, self: string) {
     .flatMap((candidate) => catalogs.map((catalog) => editor.get(Provider.ID.make(catalog))?.models.get(candidate)))
     .find((model) => model !== undefined && model.enabled)
   return { model, named }
+}
+
+export function catalogModel(editor: ProviderEditor, id: string, self: string) {
+  return catalogLookup(editor, id, self).model
+}
+
+export function catalogModelMatch(editor: ProviderEditor, id: string, self: string) {
+  return catalogLookup(editor, id, self)
 }

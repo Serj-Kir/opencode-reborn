@@ -476,16 +476,28 @@ test("markdown written in several commits keeps its blank rows on the terminal",
   expect(await terminalText([assistant("# A\n")])).toContain("A!")
 })
 
-test("a reply after a long prompt wraps its first line at the full width", async () => {
+test("a reply after a prompt row gets the full width for its first line (#73914)", async () => {
+  const words = "one two three four five six seven eight nine ten eleven twelve thirteen"
+  const text = await terminalText([user("a prompt that fills most of the row"), assistant(words)])
+  // Wrapped as a continuation of the prompt row, the first line would break after about 20 columns.
+  expect(text).toContain("one two three four five six seven eight nine ten eleven")
+})
+
+test("text streamed in several commits keeps each row on its own line (#73916)", async () => {
+  const shell = { kind: "tool", source: "tool", partID: "shell:sh_1", tool: "shell", shell: { command: "x" } } as const
   const text = await terminalText([
-    user("Please write me a few sentences about a fox"),
-    assistant("alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november"),
+    { ...shell, text: "", phase: "start" },
+    { ...shell, text: "hi\nthere\n", phase: "progress", toolState: "running" },
+    {
+      ...shell,
+      text: "Shell exited with code 3",
+      phase: "final",
+      toolState: "error",
+      toolError: "Shell exited with code 3",
+    },
   ])
-  const rows = text.split("\n")
-  const first = rows.findIndex((row) => row.startsWith("alpha"))
-  expect(first).toBeGreaterThan(-1)
-  expect(rows[first]).toBe("alpha bravo charlie delta echo foxtrot golf hotel india")
-  expect(rows[first + 1]).toStartWith("juliet kilo lima mike november")
+  expect(text).toContain("hi\nthere\n")
+  expect(text).not.toContain("hithere")
 })
 
 test("renders completed subagent markdown in monochrome mode", async () => {
@@ -888,30 +900,6 @@ test.skipIf(process.platform === "win32")(
     }
   },
 )
-
-test("streamed shell output keeps its line breaks when it fails", async () => {
-  // A failing direct shell sends its output as running progress, then the error (#73916).
-  const shell = (next: Pick<StreamCommit, "text" | "phase" | "toolState" | "toolError">): StreamCommit => ({
-    kind: "tool",
-    source: "tool",
-    partID: "shell:1",
-    tool: "shell",
-    shell: { command: "echo hi; echo there; exit 3" },
-    ...next,
-  })
-  const text = await terminalText([
-    shell({ text: "", phase: "start", toolState: "running" }),
-    shell({ text: "hi\nthere\n", phase: "progress", toolState: "running" }),
-    shell({
-      text: "Shell exited with code 3",
-      phase: "final",
-      toolState: "error",
-      toolError: "Shell exited with code 3",
-    }),
-  ])
-  expect(text).toContain("hi\nthere")
-  expect(text).not.toContain("hithere")
-})
 
 test("coalesces same-line tool progress into one snapshot", async () => {
   const out = await setup()

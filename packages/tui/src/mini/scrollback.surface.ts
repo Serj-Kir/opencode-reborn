@@ -182,10 +182,9 @@ export class RunScrollbackStream {
   }
 
   private createEntry(commit: StreamCommit, body: ActiveBody): ActiveEntry {
-    const rows = separatorRows(this.rendered, commit, body)
-    const pendingSpacerRows = rows || (!this.rendered && this.wrote ? 1 : 0)
-    // The pending spacer is written before the first commit, so the entry then starts on a fresh row and its first
-    // line must wrap at the full width rather than continue the previous row's tail column.
+    const pendingSpacerRows = separatorRows(this.rendered, commit, body) || (!this.rendered && this.wrote ? 1 : 0)
+    // The surface fits its first row after the line the previous entry left open, but a pending spacer goes out first
+    // and starts a new line, so that row gets the full width.
     const surface = this.renderer.createScrollbackSurface({
       startOnNewLine: entryFlags(commit).startOnNewLine || pendingSpacerRows > 0,
     })
@@ -283,9 +282,9 @@ export class RunScrollbackStream {
       }
 
       this.flushPendingSpacer(active)
+      // A row followed by another ends its line; only the last row waits for the caller's line ending.
       active.surface.commitRows(active.committedRows, targetRows, {
-        // Rows committed before the end are followed by another row, so they end their line.
-        trailingNewline: done ? trailingNewline : true,
+        trailingNewline: targetRows < active.surface.height || trailingNewline,
       })
       active.committedRows = targetRows
       active.rendered = true
@@ -309,8 +308,7 @@ export class RunScrollbackStream {
 
       this.flushPendingSpacer(active)
       active.surface.commitRows(active.committedRows, targetRows, {
-        // Rows committed before the end are followed by another row, so they end their line.
-        trailingNewline: done ? trailingNewline : true,
+        trailingNewline: done && targetRows === active.surface.height ? trailingNewline : false,
       })
       active.committedRows = targetRows
       active.rendered = true

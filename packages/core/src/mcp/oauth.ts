@@ -371,16 +371,6 @@ const toCredential = (input: {
     },
   })
 
-/** The credential a refused refresh leaves: still selected, so no other account takes over, but unusable. */
-const invalidated = (credential: Credential.OAuth): Credential.OAuth =>
-  Credential.OAuth.make({
-    ...credential,
-    access: "",
-    refresh: "",
-    expires: 0,
-    metadata: { ...credential.metadata, rejected: true },
-  })
-
 /**
  * Bearer tokens for one credential the caller already selected, or none. It never looks up the active credential
  * itself: it reads and refreshes only the selected row, and one made without a credential stays anonymous. A
@@ -399,21 +389,20 @@ export const connectProvider = Effect.fnUntraced(function* (input: {
   const fetchFn = yield* loggedFetch({ server: input.server, target: input.target })
   const run = Effect.runPromiseWith(yield* Effect.context())
   const read = credentials.get(id).pipe(Effect.map((row) => (row?.value.type === "oauth" ? row.value : undefined)))
-  // Only a refresh after a 401 invalidates the credential: one ahead of expiry that is rejected still sends the
-  // current token. Invalidation runs inside the credential's refresh lock so the active slot stays selected (no other
-  // saved account takes over) and a concurrent renewal is never overwritten.
+  // Only a refresh after a 401 signs out: one ahead of expiry that is rejected still sends the current token. Signing
+  // out invalidates the credential in place rather than removing it, which would select another saved account.
   const refresh = (
     stale: (current: Credential.OAuth, now: number) => boolean,
     options: { readonly signOut: boolean; readonly resourceMetadataUrl?: URL },
   ) =>
     credentials.refresh(id, {
-      stale: (current, now) => current.metadata?.rejected !== true && stale(current, now),
+      stale,
       refresh: (current) =>
         exchange({ target: input.target, fetchFn, current, resourceMetadataUrl: options.resourceMetadataUrl }).pipe(
           Effect.catch((error) =>
             options.signOut && error instanceof RefreshRejected
               ? Effect.logWarning("mcp oauth credential invalidated", { credentialID: id, reason: error.message }).pipe(
-                  Effect.as(invalidated(current)),
+                  Effect.as(Credential.invalidated(current)),
                 )
               : Effect.fail(error),
           ),
@@ -434,9 +423,7 @@ export const connectProvider = Effect.fnUntraced(function* (input: {
           // Refreshing ahead needs the discovery the login saved. If it fails, the current token goes out and a
           // 401 decides.
           const ahead =
-            current &&
-            current.metadata?.rejected !== true &&
-            current.refresh &&
+            current?.refresh &&
             current.refresh !== spent &&
             metadataOf(current).discovery &&
             due(current, yield* Clock.currentTimeMillis)
@@ -452,7 +439,8 @@ export const connectProvider = Effect.fnUntraced(function* (input: {
                 Effect.orElseSucceed(() => current),
               )
             : current
-          presented = value && value.metadata?.rejected !== true && value.access ? value.access : undefined
+          // An invalidated credential sends no token, so the server's 401 ends in needs_auth.
+          presented = value?.access || undefined
           return presented
         }),
       ),
@@ -460,8 +448,7 @@ export const connectProvider = Effect.fnUntraced(function* (input: {
       run(
         Effect.gen(function* () {
           const rejected = presented
-          const current = yield* read
-          if (!current || current.metadata?.rejected === true || !current.refresh) return yield* Effect.fail(refused())
+          if (!(yield* read)?.refresh) return yield* Effect.fail(refused())
           const value = yield* refresh((current) => current.access === rejected, {
             signOut: true,
             resourceMetadataUrl: extractWWWAuthenticateParams(context.response).resourceMetadataUrl,
@@ -485,7 +472,7 @@ export const connectProvider = Effect.fnUntraced(function* (input: {
                   ),
             ),
           )
-          if (!value || !value.access || value.metadata?.rejected === true) return yield* Effect.fail(refused())
+          if (!value?.access) return yield* Effect.fail(refused())
         }),
       ),
   }
@@ -519,6 +506,16 @@ export const identityProvider = Effect.fnUntraced(function* (input: {
   }
 })
 
+const decodeMisnamedError = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      error: Schema.optional(Schema.Unknown),
+      code: Schema.String,
+      description: Schema.optional(Schema.String),
+    }),
+  ),
+)
+
 // Refreshes with the discovery the login saved, or discovers as the login did and saves the result.
 const exchange = (input: {
   readonly target: McpTarget.Remote
@@ -533,7 +530,15 @@ const exchange = (input: {
         // A failing token endpoint says nothing about the login; report its status, not its body.
         if (init?.method === "POST" && (response.status === 429 || response.status >= 500))
           throw new Error(`HTTP ${response.status}`)
-        return response
+        if (init?.method !== "POST" || response.ok) return response
+        // Some servers (awork) name the OAuth error in `code` instead of `error`. The SDK reads only `error`, so a
+        // revoked refresh token would look like a server error and never sign out.
+        const misnamed = decodeMisnamedError(await response.clone().text())
+        if (Option.isNone(misnamed) || misnamed.value.error !== undefined) return response
+        return Response.json(
+          { error: misnamed.value.code, error_description: misnamed.value.description },
+          { status: response.status },
+        )
       }
       const oauth = input.target.config.oauth || undefined
       const metadata = metadataOf(input.current)
@@ -557,16 +562,23 @@ const exchange = (input: {
       if (issuer !== undefined && found.replace(/\/$/, "") !== issuer.replace(/\/$/, ""))
         throw new IssuerChanged({ message: `issued by ${issuer}, but discovery names ${found}` })
       const resource = saved?.resource ?? selectResource(input.target, server.resourceMetadata?.resource).toString()
-      // Some authorization servers (Microsoft Entra ID) refuse a refresh that names no scope.
       const scope = metadata.scope ?? oauth?.scope
-      const tokens = await refreshAuthorization(server.authorizationServerUrl, {
-        metadata: server.authorizationServerMetadata,
-        clientInformation: client,
-        refreshToken: input.current.refresh,
-        scope,
-        resource,
-        fetchFn,
-      })
+      const refresh = (scope: string | undefined) =>
+        refreshAuthorization(server.authorizationServerUrl, {
+          metadata: server.authorizationServerMetadata,
+          clientInformation: client,
+          refreshToken: input.current.refresh,
+          scope,
+          resource,
+          fetchFn,
+        })
+      // Some authorization servers (Microsoft Entra ID) refuse a refresh that names no scope, and others (Samokat) one
+      // that names any.
+      const tokens = await refresh(scope).catch((error: unknown) =>
+        scope !== undefined && error instanceof OAuthError && error.code === OAuthErrorCode.InvalidScope
+          ? refresh(undefined)
+          : Promise.reject(error),
+      )
       return {
         methodID: input.current.methodID,
         serverUrl: input.target.config.url,
@@ -634,7 +646,7 @@ export const authorize = (input: {
               : OauthCallbackPage.error(reason, { provider: input.name }),
           )
       }
-      const error = url.searchParams.get("error_description") || url.searchParams.get("error")
+      const error = url.searchParams.get("error_description") ?? url.searchParams.get("error")
       if (error) return fail(error, "authorization_error")
       const returned = url.searchParams.get("state")
       const value = url.searchParams.get("code")
