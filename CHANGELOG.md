@@ -2,6 +2,22 @@
 
 Release notes for OpenCode V2, newest first.
 
+## v2.7.0-fork.5 — 2026-12-20
+
+Fork release that syncs 149 upstream commits and fixes session validation, inbox delivery, TUI streaming, and Code Mode guidance.
+
+### Highlights
+
+- **Upstream Sync**: merged 149 upstream commits while preserving native tools by default, batched shell `commands`, and fork update channels.
+- **Session & Client Reliability**: reject whitespace and control characters in session IDs, preserve a delivered prompt when transcript reads predate delivery, tell the model attached content is already included, and list indexed files for an empty search query.
+- **TUI Streaming Fixes**: keep user shell turns visible with hidden tools, wrap the first entry line at full width after a pending spacer, preserve streamed shell line breaks on failed turns, and render hidden-tools replies once around settlement.
+- **Code Mode Guidance**: clarify that `search` is not a standalone tool and add a host error hint pointing top-level `search` calls at `search(...)` inside `execute`.
+- **Installer**: honor `XDG_CONFIG_HOME` for fish PATH setup.
+
+### Maintenance
+
+- Update package versions to `2.7.0-fork.5` and refresh README install links.
+
 ## v2.7.0-fork.4 — 2026-12-20
 
 Fork release with fixes for upstream Windows cleanup, MCP union input repair, and cross-session permission enforcement.
