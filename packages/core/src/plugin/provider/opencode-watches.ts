@@ -786,12 +786,17 @@ export function shellTarget(command: string, shell: typeof ShellOutput.Type) {
       /^To (?:https:\/\/github\.com\/|(?:ssh:\/\/)?(?:git@)?github\.com[:/])([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/gm,
     ),
   )
+  const moved = Array.from(
+    shell.output.matchAll(
+      /^remote:\s+This repository moved\. Please use the new location:\r?\nremote:\s+(?:https:\/\/github\.com\/|(?:ssh:\/\/)?(?:git@)?github\.com[:/])([\w.-]+\/[\w.-]+?)(?:\.git)?\/?\r?$/gm,
+    ),
+  )
   const branches = Array.from(
     shell.output.matchAll(/^\s*[+*]?\s*(?:[0-9a-f]+\.\.\.?[0-9a-f]+|\[new branch\])\s+\S+\s+->\s+(\S+)/gm),
   )
-  const repo = remotes[0]?.[1]
+  const repo = moved.length === 1 ? moved[0]?.[1] : moved.length === 0 && remotes.length === 1 ? remotes[0]?.[1] : undefined
   const branch = branches[0]?.[1]
-  if (remotes.length !== 1 || branches.length !== 1 || !repo || !branch) return undefined
+  if (!repo || branches.length !== 1 || !branch) return undefined
   return { _tag: "GitHubBranch", repo: repo.toLowerCase(), branch }
 }
 

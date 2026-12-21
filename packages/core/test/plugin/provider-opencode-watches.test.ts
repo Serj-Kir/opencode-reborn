@@ -1267,6 +1267,28 @@ describe("OpencodeWatches.shellTarget", () => {
       ).toBeUndefined()
       expect(OpencodeWatches.shellTarget("git push", { exitCode: 0, output: "Everything up-to-date\n" })).toBeUndefined()
       expect(OpencodeWatches.shellTarget("echo git status", { exitCode: 0, output: push })).toBeUndefined()
+      const moved =
+        "remote: This repository moved. Please use the new location:\n" +
+        "remote:   https://github.com/new-owner/app.git\n" +
+        "To https://github.com/old-owner/app.git\n" +
+        "   1111111..2222222  main -> main\n"
+      expect(OpencodeWatches.shellTarget("git push", { exitCode: 0, output: moved })).toEqual({
+        _tag: "GitHubBranch",
+        repo: "new-owner/app",
+        branch: "main",
+      })
+      expect(
+        OpencodeWatches.shellTarget("git push", {
+          exitCode: 0,
+          output:
+            "remote: This repository moved. Please use the new location:\n" +
+            "remote:   https://github.com/one/app.git\n" +
+            "remote: This repository moved. Please use the new location:\n" +
+            "remote:   https://github.com/two/app.git\n" +
+            "To https://github.com/old-owner/app.git\n" +
+            "   1111111..2222222  main -> main\n",
+        }),
+      ).toBeUndefined()
     }),
   )
 
