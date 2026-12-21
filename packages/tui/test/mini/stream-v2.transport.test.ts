@@ -1078,6 +1078,173 @@ describe("V2 mini transport", () => {
     await transport.close()
   })
 
+  test("renders a hidden-tools reply once when late text events trail settlement", async () => {
+    const events = feed()
+    events.push(connected())
+    const settled = defer()
+    const messages: SessionMessages = []
+    const client = sdk({
+      streams: [events],
+      messages: { ses_1: messages },
+      wait: () => settled.promise,
+    })
+    const ui = footer()
+    const transport = await createSessionTransport({
+      sdk: client,
+      sessionID: "ses_1",
+      thinking: false,
+      tools: false,
+      footer: ui.api,
+    })
+
+    let admitted = false
+    spyOn(client.session, "prompt").mockImplementation((request) => {
+      admitted = true
+      return ok(promptAdmission(request)) as never
+    })
+
+    const turn = transport.runPromptTurn({
+      agent: undefined,
+      model: undefined,
+      variant: undefined,
+      prompt: { messageID: "msg_prompt", text: "hello", parts: [] },
+      files: [],
+      includeFiles: true,
+    })
+    while (!admitted) await Bun.sleep(0)
+    messages.push(
+      { id: "msg_prompt", type: "user", text: "hello", time: { created: 2 } },
+      {
+        id: "msg_assistant",
+        type: "assistant",
+        agent: "build",
+        model: { providerID: "test", id: "model" },
+        content: [{ type: "text", text: "Hello" }],
+        time: { created: 3, completed: 4 },
+      },
+    )
+    settled.resolve()
+    await turn
+
+    expect(ui.commits.filter((item) => item.kind === "assistant").map((item) => item.text)).toEqual(["Hello"])
+
+    events.push({
+      id: "evt_text_delta",
+      created: 0,
+      type: "session.text.delta",
+      data: { sessionID: "ses_1", assistantMessageID: "msg_assistant", ordinal: 0, delta: "Hello" },
+    })
+    events.push({
+      id: "evt_text_ended",
+      created: 0,
+      type: "session.text.ended",
+      durable: durable("ses_1"),
+      data: { sessionID: "ses_1", assistantMessageID: "msg_assistant", ordinal: 0, text: "Hello" },
+    })
+    events.push({
+      id: "evt_settled",
+      created: 0,
+      type: "session.execution.succeeded",
+      durable: durable("ses_1"),
+      data: { sessionID: "ses_1" },
+    })
+    await Bun.sleep(0)
+    await Bun.sleep(0)
+    expect(ui.commits.filter((item) => item.kind === "assistant").map((item) => item.text)).toEqual(["Hello"])
+    await transport.close()
+  })
+
+  test("reconciles buffered hidden-tools text with the projected message", async () => {
+    const events = feed()
+    events.push(connected())
+    const settled = defer()
+    const messages: SessionMessages = []
+    const client = sdk({
+      streams: [events],
+      messages: { ses_1: messages },
+      wait: () => settled.promise,
+    })
+    const ui = footer()
+    const transport = await createSessionTransport({
+      sdk: client,
+      sessionID: "ses_1",
+      thinking: false,
+      tools: false,
+      footer: ui.api,
+    })
+
+    let admitted = false
+    spyOn(client.session, "prompt").mockImplementation((request) => {
+      admitted = true
+      return ok(promptAdmission(request)) as never
+    })
+
+    const turn = transport.runPromptTurn({
+      agent: undefined,
+      model: undefined,
+      variant: undefined,
+      prompt: { messageID: "msg_prompt", text: "hello", parts: [] },
+      files: [],
+      includeFiles: true,
+    })
+    while (!admitted) await Bun.sleep(0)
+    events.push({
+      id: "evt_step_started",
+      created: 0,
+      type: "session.step.started",
+      durable: durable("ses_1"),
+      data: {
+        started: 1,
+        sessionID: "ses_1",
+        assistantMessageID: "msg_assistant",
+        agent: "build",
+        model: { providerID: "test", id: "model" },
+      },
+    })
+    events.push({
+      id: "evt_text",
+      created: 0,
+      type: "session.text.delta",
+      data: { sessionID: "ses_1", assistantMessageID: "msg_assistant", ordinal: 0, delta: "Hel" },
+    })
+    while (!ui.events.some((event) => event.type === "stream.patch" && event.patch.status === "assistant responding"))
+      await Bun.sleep(0)
+    messages.push(
+      { id: "msg_prompt", type: "user", text: "hello", time: { created: 2 } },
+      {
+        id: "msg_assistant",
+        type: "assistant",
+        agent: "build",
+        model: { providerID: "test", id: "model" },
+        content: [{ type: "text", text: "Hello" }],
+        time: { created: 3, completed: 4 },
+      },
+    )
+    settled.resolve()
+    await turn
+
+    expect(ui.commits.filter((item) => item.kind === "assistant").map((item) => item.text)).toEqual(["Hello"])
+
+    events.push({
+      id: "evt_text_ended",
+      created: 0,
+      type: "session.text.ended",
+      durable: durable("ses_1"),
+      data: { sessionID: "ses_1", assistantMessageID: "msg_assistant", ordinal: 0, text: "Hello" },
+    })
+    events.push({
+      id: "evt_settled",
+      created: 0,
+      type: "session.execution.succeeded",
+      durable: durable("ses_1"),
+      data: { sessionID: "ses_1" },
+    })
+    await Bun.sleep(0)
+    await Bun.sleep(0)
+    expect(ui.commits.filter((item) => item.kind === "assistant").map((item) => item.text)).toEqual(["Hello"])
+    await transport.close()
+  })
+
   test.each(["queue", "steer"] as const)("keeps pending %s out of scrollback until delivery", async (delivery) => {
     const events = feed()
     events.push(connected())
