@@ -703,6 +703,29 @@ describe("Tool", () => {
     }),
   )
 
+  it.effect("points a top-level search call at search(...) inside execute", () =>
+    Effect.gen(function* () {
+      const service = yield* Tool.Service
+      yield* transform(service, { echo: make() })
+      const snapshot = yield* service.snapshot()
+      const request = {
+        ...call("search"),
+        call: { type: "tool-call" as const, id: "call-search", name: "search", input: { query: "echo" } },
+      }
+      expect((yield* snapshot.execute(request).pipe(Effect.flip)).message).toBe(
+        'No tool named "search" is currently available. Call `search(...)` inside an `execute` program instead, for example `execute({ code: \'return await search({ query: "..." })\' })`. Please use a tool from the available tool list.',
+      )
+      const withoutExecute = new Map(
+        snapshot.definitions.flatMap((definition) =>
+          definition.name === "execute" ? [] : [[definition.name, definition] as const],
+        ),
+      )
+      expect(
+        (yield* snapshot.execute({ ...request, definitions: withoutExecute }).pipe(Effect.flip)).message,
+      ).toBe('No tool named "search" is currently available. Please use a tool from the available tool list.')
+    }),
+  )
+
   it.effect("logs invalid tool definitions without dropping healthy tools", () => {
     const output: unknown[] = []
     const logger = Logger.map(Logger.formatStructured, (entry) => {

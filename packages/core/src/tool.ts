@@ -768,8 +768,12 @@ const layer = Layer.effect(
               }
               const tool = direct.get(name)
               if (tool) return yield* executeTool(tool, name, event.input, context, reachable)
+              const searchHint =
+                codemode !== undefined && name === "search" && offersExecute()
+                  ? ' Call `search(...)` inside an `execute` program instead, for example `execute({ code: \'return await search({ query: "..." })\' })`.'
+                  : ""
               return yield* new Tool.Error({
-                message: `No tool named "${name}" is currently available. Please use a tool from the available tool list.`,
+                message: `No tool named "${name}" is currently available.${searchHint} Please use a tool from the available tool list.`,
               })
             }),
             ...(codemode === undefined

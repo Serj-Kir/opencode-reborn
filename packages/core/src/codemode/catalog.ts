@@ -60,7 +60,7 @@ export const key = (block: Block) =>
 // prettier-ignore
 export const header = `# Code Mode
 
-The tools and namespaces below, and \`search\`, cannot be called directly: they only work as JavaScript inside \`execute\`. Every other tool you have is a normal tool call: call it directly, never inside \`execute\`.
+\`search\` is not a standalone tool: call \`search(...)\` inside \`execute\`, never as a top-level tool call. The tools and namespaces below cannot be called directly either: they are only available as JavaScript inside \`execute\`. Every other tool you have is a normal tool call: call it directly, never inside \`execute\`.
 
 Each \`execute\` call is a full model turn: batch what one decision needs into one script, running independent calls with \`Promise.allSettled\` and dependent steps in order.
 

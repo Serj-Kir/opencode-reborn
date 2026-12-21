@@ -59,7 +59,7 @@ describe("CodeModeInstructions", () => {
     Effect.gen(function* () {
       const initialized = yield* readInitial(CodeModeInstructions.make({ tools: [notes()] }))
       expect(initialized.text).toContain(
-        "The tools and namespaces below, and `search`, cannot be called directly: they only work as JavaScript inside `execute`.",
+        "`search` is not a standalone tool: call `search(...)` inside `execute`, never as a top-level tool call. The tools and namespaces below cannot be called directly either: they are only available as JavaScript inside `execute`.",
       )
       expect(initialized.text).toContain("## Namespaces\n\nA namespace is not a tool.")
       expect(initialized.text).not.toContain(echo.signature)
