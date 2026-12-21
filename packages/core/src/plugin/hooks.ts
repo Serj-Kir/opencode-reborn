@@ -92,6 +92,11 @@ const layer = Layer.effect(
     )
 
     const trigger: Interface["trigger"] = Effect.fnUntraced(function* (domain, name, event) {
+      const permission =
+        domain === "permission" && name === "evaluate"
+          ? (event as { effect: string; message?: string })
+          : undefined
+      let denied = permission?.effect === "deny" ? { message: permission.message } : undefined
       for (const entry of callbacks.get(key(domain, name)) ?? []) {
         if (entry.options?.providerID !== undefined && entry.options.providerID !== eventProviderID(event)) continue
         const result: Effect.Effect<void, Failures[typeof domain][typeof name]> = entry.callback(event)
@@ -101,6 +106,13 @@ const layer = Layer.effect(
         if (domain === "session" && MESSAGE_HOOKS.has(name)) {
           const hooked = event as { messages: Array<SessionRequestMessage> }
           hooked.messages = hooked.messages.map(SessionHookMessage.toHook)
+        }
+        if (permission) {
+          // A deny is terminal: later hooks may tighten an allow into ask/deny, but never loosen a deny.
+          if (denied) {
+            permission.effect = "deny"
+            if (denied.message !== undefined) permission.message = denied.message
+          } else if (permission.effect === "deny") denied = { message: permission.message }
         }
       }
       return event
