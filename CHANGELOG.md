@@ -2,6 +2,23 @@
 
 Release notes for OpenCode V2, newest first.
 
+## v2.7.0-fork.7 — 2026-12-21
+
+Fork release syncing 106 upstream commits and adding the post-update changelog dialog.
+
+### Highlights
+
+- **Upstream Sync**: merged 106 upstream commits while preserving native tools by default, batched shell `commands`, and fork update channels.
+- **Changelog After Update**: TUI now recognizes `2.7.0-fork.N` versions and opens a "What's new" dialog once after an update; release builds embed highlights from this CHANGELOG automatically.
+- **Providers & AI**: LiteLLM discovers declared reasoning efforts and defaults and enriches models from models.dev, Amazon Bedrock sends provider identity tokens, Azure and Google Vertex support decision models, and strict OpenAI Chat templates accept merged user turns and reused tool indexes.
+- **Core & Runtime**: removes the env_secrets experiment and idle compaction, keeps MCP OAuth sign-ins through refused and scoped refreshes, adds provider sign-in status, and improves storage, session, and tool runtime reliability.
+- **Desktop & Web**: adds Markdown export and media timeline improvements, updates Rune and browser engines and desktop accessibility and performance, and localizes new UI strings including Russian.
+
+### Maintenance
+
+- Publish rebuilt Linux x64 and Windows x64 headless builds with embedded release highlights.
+- Update package versions to `2.7.0-fork.7` and refresh README install links.
+
 ## v2.7.0-fork.6 — 2026-12-20
 
 Fork release with 54 upstream issue fixes and updated Windows builds.
