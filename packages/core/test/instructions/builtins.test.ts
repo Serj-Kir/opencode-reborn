@@ -52,7 +52,7 @@ describe("InstructionBuiltIns", () => {
           `  Platform: ${process.platform}`,
           "</env>",
           "",
-          `Prefer ${temporary} over generic system temporary directories such as /tmp; it is pre-created and approved for external access.`,
+          `Prefer ${temporary} over generic system temporary directories such as ${process.platform === "win32" ? "%TEMP%" : "/tmp"}; it is pre-created and approved for external access.`,
         ].join("\n"),
       )
     }),
@@ -82,7 +82,7 @@ describe("InstructionBuiltIns", () => {
       const movedBack = yield* readUpdate(yield* context.load(), movedToRemote)
       expect(movedBack.values["core/temp-dir"]).toBe(temporary)
       expect(movedBack.text).toContain(
-        `Prefer ${temporary} over generic system temporary directories such as /tmp; it is pre-created and approved for external access.`,
+        `Prefer ${temporary} over generic system temporary directories such as ${process.platform === "win32" ? "%TEMP%" : "/tmp"}; it is pre-created and approved for external access.`,
       )
     }),
   )
