@@ -180,7 +180,7 @@ pub(crate) fn reveal_tree_link(host: &mut dyn FilesHost, tx: &mut Tx) -> bool {
 /// Only retry a clicked link, as an outside file, never a background or plugin document read.
 fn outside_symlink_target(host: &dyn FilesHost, sid: &str, path: &str) -> Option<String> {
     // Local PDF and video refusals also show as missing. Keep their stricter confinement.
-    if data::is_outside(path) || pdf::is_pdf(path) || video::is_video(path) || !host.live_server()?.is_local() {
+    if data::is_outside(path) || pdf::is_pdf(path) || video::is_video(path) || video::is_audio(path) || !host.live_server()?.is_local() {
         return None;
     }
     let (parent, name) = path.rsplit_once('/')?;
