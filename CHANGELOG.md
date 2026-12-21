@@ -16,6 +16,7 @@ Fork release that syncs 149 upstream commits and fixes session validation, inbox
 
 ### Maintenance
 
+- Publish Windows x64 headless builds (standard and baseline) alongside the Linux x64 archive.
 - Update package versions to `2.7.0-fork.5` and refresh README install links.
 
 ## v2.7.0-fork.4 — 2026-12-20

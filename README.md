@@ -51,6 +51,21 @@ opencode --version
 
 The headless archive is built without the Web UI bundle. Platform builds can be produced from source as described below.
 
+### Windows x64
+
+Download the latest Windows x64 headless build from [Releases](https://github.com/Serj-Kir/opencode-reborn/releases):
+
+```powershell
+Invoke-WebRequest -Uri https://github.com/Serj-Kir/opencode-reborn/releases/download/v2.7.0-fork.5/opencode-windows-x64-headless.tar.gz -OutFile opencode-windows-x64-headless.tar.gz
+tar -xzf opencode-windows-x64-headless.tar.gz
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.opencode\bin" | Out-Null
+Move-Item -Force opencode.exe "$env:USERPROFILE\.opencode\bin\opencode.exe"
+$env:Path = "$env:USERPROFILE\.opencode\bin;$env:Path"
+opencode --version
+```
+
+Use `opencode-windows-x64-baseline-headless.tar.gz` on x64 CPUs without AVX2. Both archives have matching `.sha256` files.
+
 ### From source
 
 Requirements: [Bun](https://bun.sh/) 1.4.4+.

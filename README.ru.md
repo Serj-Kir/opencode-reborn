@@ -51,6 +51,21 @@ opencode --version
 
 Архив собран без Web UI. Сборки для других платформ можно собрать из исходников, как описано ниже.
 
+### Windows x64
+
+Скачайте последнюю headless-сборку для Windows x64 со страницы [Releases](https://github.com/Serj-Kir/opencode-reborn/releases):
+
+```powershell
+Invoke-WebRequest -Uri https://github.com/Serj-Kir/opencode-reborn/releases/download/v2.7.0-fork.5/opencode-windows-x64-headless.tar.gz -OutFile opencode-windows-x64-headless.tar.gz
+tar -xzf opencode-windows-x64-headless.tar.gz
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.opencode\bin" | Out-Null
+Move-Item -Force opencode.exe "$env:USERPROFILE\.opencode\bin\opencode.exe"
+$env:Path = "$env:USERPROFILE\.opencode\bin;$env:Path"
+opencode --version
+```
+
+Для x64-процессоров без AVX2 используйте `opencode-windows-x64-baseline-headless.tar.gz`. Для обоих архивов есть файлы `.sha256`.
+
 ### Из исходников
 
 Требуется [Bun](https://bun.sh/) 1.4.4+.
