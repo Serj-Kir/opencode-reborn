@@ -177,7 +177,7 @@ function poll(device: typeof Device.Type, app: App.Info): Effect.Effect<Token, u
         if (error?.error === "expired_token") {
           return yield* Effect.fail(new Error("xAI device code expired - please re-run login"))
         }
-        const detail = error?.error_description ?? error?.error
+        const detail = error?.error_description || error?.error
         return yield* Effect.fail(
           new Error(`xAI device token exchange failed (${response.status})${detail ? `: ${detail}` : ""}`),
         )

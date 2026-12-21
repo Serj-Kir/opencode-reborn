@@ -283,6 +283,7 @@ const signIns: ReadonlyArray<{
             const back = redirect()
             back.searchParams.delete("code")
             back.searchParams.set("error", "access_denied")
+            back.searchParams.set("error_description", "")
             if (state !== undefined) back.searchParams.set("state", state)
             const response = yield* Effect.promise(() => fetch(back))
             expect(response.status).toBe(400)
