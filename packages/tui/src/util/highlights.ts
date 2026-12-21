@@ -39,13 +39,17 @@ export async function claim(storage: Storage, input: HighlightsInput) {
 }
 
 function stable(version: string) {
-  return version
-    .match(/^(\d+)\.(\d+)\.(\d+)$/)
-    ?.slice(1)
-    .map(Number)
+  const match = version.match(/^(\d+)\.(\d+)\.(\d+)(?:-fork\.(\d+))?$/)
+  if (!match) return
+  return [Number(match[1]), Number(match[2]), Number(match[3]), Number(match[4] ?? 0)]
 }
 
 function newer(current: number[], seen: number[]) {
-  const index = current.findIndex((part, index) => part !== seen[index])
-  return index !== -1 && current[index] > seen[index]
+  const length = Math.max(current.length, seen.length)
+  for (let index = 0; index < length; index++) {
+    const currentPart = current[index] ?? 0
+    const seenPart = seen[index] ?? 0
+    if (currentPart !== seenPart) return currentPart > seenPart
+  }
+  return false
 }

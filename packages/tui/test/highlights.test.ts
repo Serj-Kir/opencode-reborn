@@ -27,6 +27,15 @@ test("the same version, downgrades, and unstable versions do nothing", () => {
   expect(decide({ ...input, version: "local" })).toBe("none")
 })
 
+test("fork releases show highlights after each fork update", () => {
+  const fork = { version: "2.7.0-fork.6", count: 5, history: true }
+  expect(decide(fork)).toBe("show")
+  expect(decide({ ...fork, seen: "2.7.0-fork.5" })).toBe("show")
+  expect(decide({ ...fork, seen: "2.7.0-fork.6" })).toBe("none")
+  expect(decide({ ...fork, seen: "2.6.6" })).toBe("show")
+  expect(decide({ ...fork, seen: "2.7.1" })).toBe("none")
+})
+
 test("only one of several concurrent TUIs claims the highlights", async () => {
   await using temporary = await tmpdir()
   const storages = Array.from({ length: 4 }, () => createStorage(temporary.path, "latest"))

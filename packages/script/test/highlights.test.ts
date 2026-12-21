@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import path from "path"
-import { parse } from "../src/highlights"
+import { changelogNotes, embed, parse } from "../src/highlights"
 
 describe("highlights", () => {
   test("parses the v2.0.27 release notes", async () => {
@@ -62,6 +62,27 @@ describe("highlights", () => {
     const result = parse("### Highlights\n\n- Plain bullet without a title.\n")
     expect(result.items).toEqual([])
     expect(result.problems).toHaveLength(2)
+  })
+
+  test("extracts fork release sections from the changelog", () => {
+    const changelog = [
+      "# Changelog",
+      "",
+      "## v2.7.0-fork.7 — 2026-12-21",
+      "",
+      "### Highlights",
+      "",
+      "- **Window:** Show the changelog dialog after updating.",
+      "",
+      "## v2.7.0-fork.6 — 2026-12-20",
+      "",
+      "### Highlights",
+      "",
+      "- **Old:** Not this release.",
+    ].join("\n")
+    const notes = changelogNotes(changelog, "2.7.0-fork.7")
+    expect(embed(notes)).toBe(JSON.stringify([{ title: "Window", body: "Show the changelog dialog after updating." }]))
+    expect(changelogNotes(changelog, "2.7.0-fork.8")).toBeUndefined()
   })
 
   test("limits the number and length of highlights", () => {

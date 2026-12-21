@@ -127,18 +127,31 @@ pub fn claim(storage: &opencode_local::storage::Storage, input: &Input) -> Resul
     Ok(action == Decision::Show)
 }
 
-/// `major.minor.patch` of a stable version, compared part by part.
-fn stable(version: &str) -> Option<[u64; 3]> {
-    let mut parts = version.split('.');
-    let mut out = [0; 3];
-    for part in &mut out {
+/// `major.minor.patch` of a stable release, or `major.minor.patch-fork.N` for fork releases, compared part by part.
+fn stable(version: &str) -> Option<[u64; 4]> {
+    let (core, fork) = match version.split_once("-fork.") {
+        Some((core, fork)) => (core, Some(fork)),
+        None => (version, None),
+    };
+    let mut parts = core.split('.');
+    let mut out = [0; 4];
+    for part in &mut out[..3] {
         let text = parts.next()?;
         if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
             return None;
         }
         *part = text.parse().ok()?;
     }
-    parts.next().is_none().then_some(out)
+    if parts.next().is_some() {
+        return None;
+    }
+    if let Some(fork) = fork {
+        if fork.is_empty() || !fork.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        out[3] = fork.parse().ok()?;
+    }
+    Some(out)
 }
 
 #[cfg(test)]
@@ -168,5 +181,13 @@ mod tests {
         assert_eq!(written, json!({ "seen": "2.0.27" }));
         let storage = opencode_local::storage::Storage::new(state.path(), "latest").unwrap();
         assert!(!claim(&storage, &input("2.0.27", 5, true)).unwrap());
+    }
+
+    #[test]
+    fn fork_versions_show_once_per_fork_release() {
+        assert_eq!(decide(&input("2.7.0-fork.6", 5, true), None), Decision::Show);
+        assert_eq!(decide(&input("2.7.0-fork.6", 5, true), Some("2.7.0-fork.5")), Decision::Show);
+        assert_eq!(decide(&input("2.7.0-fork.6", 5, true), Some("2.7.0-fork.6")), Decision::None);
+        assert_eq!(decide(&input("2.7.0-fork.6", 5, true), Some("2.6.6")), Decision::Show);
     }
 }

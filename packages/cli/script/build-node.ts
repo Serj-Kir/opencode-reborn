@@ -7,7 +7,7 @@ import os from "node:os"
 import path from "node:path"
 import { build } from "vite"
 import { Script } from "@opencode/script"
-import { embed } from "@opencode/script/highlights"
+import { changelogNotes, embed } from "@opencode/script/highlights"
 import pkg from "../package.json"
 import { collectNodeAssets, copyNodeAssets, hashNodeAssets, seaAssetMap } from "./node-assets"
 import { appArchiveAsset, mainConfig } from "../vite.node.config"
@@ -32,7 +32,10 @@ const single = process.argv.includes("--single")
 const skipInstall = process.argv.includes("--skip-install")
 const skipWebUi = process.argv.includes("--skip-web-ui")
 const appArchiveOnly = process.argv.includes("--app-archive-only")
-const highlights = Script.preview ? undefined : embed(process.env.OPENCODE_RELEASE_NOTES)
+const releaseNotes =
+  process.env.OPENCODE_RELEASE_NOTES ??
+  changelogNotes(await Bun.file(path.resolve(dir, "../../../CHANGELOG.md")).text().catch(() => ""), Script.version)
+const highlights = Script.preview ? undefined : embed(releaseNotes)
 const requestedArchive = process.env.OPENCODE_APP_ARCHIVE
 const archivePath = requestedArchive ? path.resolve(dir, requestedArchive) : undefined
 const requested = process.env.OPENCODE_TARGET

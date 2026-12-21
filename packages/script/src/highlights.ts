@@ -58,6 +58,17 @@ function truncate(value: string, limit: number) {
   return `${(space > limit / 2 ? cut.slice(0, space) : cut).trimEnd()}…`
 }
 
+/** Extracts one release section from the repository CHANGELOG for builds that do not pass release notes. */
+export function changelogNotes(changelog: string, version: string) {
+  const lines = changelog.split(/\r?\n/)
+  const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  const heading = new RegExp(`^##\\s+v?${escaped}(?:\\s|$)`)
+  const start = lines.findIndex((line) => heading.test(line.trim()))
+  if (start < 0) return
+  const end = lines.findIndex((line, index) => index > start && /^##\s/.test(line))
+  return lines.slice(start + 1, end < 0 ? undefined : end).join("\n")
+}
+
 /** Returns the JSON a stable release build embeds as `OPENCODE_RELEASE_HIGHLIGHTS`, warning about malformed notes. */
 export function embed(notes: string | undefined) {
   if (!notes?.trim()) return
