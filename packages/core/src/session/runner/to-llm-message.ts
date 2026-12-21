@@ -43,10 +43,19 @@ const attachmentLocation = (file: FileAttachment) => {
   }
 }
 
+// Says the bytes are already in the message, so the model does not read the same file again. A line range names
+// what part is present, since the rest of the file still has to be read.
+const inlineText = (file: FileAttachment) => {
+  if (file.range === undefined) return " (content included below; do not read the file again)"
+  const lines =
+    file.range.end === undefined ? `from line ${file.range.start}` : `lines ${file.range.start}-${file.range.end}`
+  return ` (${lines} included below; read the file if you need the rest)`
+}
+
 const textAttachment = (file: FileAttachment): TextPart => ({
   type: "text",
   text: `\n\n${[
-    `Attached file: ${file.name ?? (file.source.type === "uri" ? file.source.uri : "inline attachment")}`,
+    `Attached file: ${file.name ?? (file.source.type === "uri" ? file.source.uri : "inline attachment")}${inlineText(file)}`,
     file.description === undefined ? undefined : `Description: ${file.description}`,
     "",
     Buffer.from(file.data, "base64").toString("utf8"),
@@ -58,7 +67,7 @@ const textAttachment = (file: FileAttachment): TextPart => ({
 const directoryAttachment = (file: FileAttachment): TextPart => ({
   type: "text",
   text: `\n\n${[
-    `Attached directory: ${attachmentLocation(file) ?? file.name ?? (file.source.type === "uri" ? file.source.uri : "directory")}`,
+    `Attached directory: ${attachmentLocation(file) ?? file.name ?? (file.source.type === "uri" ? file.source.uri : "directory")} (listing included below)`,
     file.description === undefined ? undefined : `Description: ${file.description}`,
     file.data.length === 0 ? undefined : "",
     file.data.length === 0 ? undefined : Buffer.from(file.data, "base64").toString("utf8"),

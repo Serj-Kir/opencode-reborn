@@ -156,6 +156,10 @@ const materializeAttachment = Effect.fn("SessionPrompt.materializeAttachment")(f
     name: input.name ?? resolved.name,
     description: input.description,
     mention: input.mention,
+    range:
+      mime === "text/plain" && resolved.start !== undefined
+        ? { start: resolved.start, end: resolved.end }
+        : undefined,
   })
   if (stage) yield* SessionBlob.stage(attachment)
   return attachment

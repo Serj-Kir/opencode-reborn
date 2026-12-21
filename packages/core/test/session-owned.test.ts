@@ -789,6 +789,27 @@ describe("SessionPrompt preparation", () => {
       expect(fixture.wakes).toEqual([])
     }),
   )
+
+  it.live("records the line range an attachment was sliced from", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup()
+      const request = {
+        session: yield* fixture.sessions.forSession(sessionID).get(),
+        messageID: SessionMessage.ID.create(),
+        input: {
+          text: "",
+          files: [{ uri: new URL("./session-owned.test.ts", import.meta.url).href + "?start=2&end=3" }],
+        },
+      }
+      const item = yield* SessionPrompt.prepare(request).pipe(
+        fixture.instances.provide(request.session),
+        Effect.satisfiesServicesType<FSUtil.Service | Database.Service>(),
+      )
+
+      expect(item.payload.files?.[0]?.range).toEqual({ start: 2, end: 3 })
+      expect(Buffer.from(item.payload.files?.[0]?.data ?? "", "base64").toString("utf8").split("\n")).toHaveLength(2)
+    }),
+  )
 })
 
 describe("SessionRevert operations", () => {

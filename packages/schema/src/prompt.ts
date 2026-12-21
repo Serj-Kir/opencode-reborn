@@ -35,6 +35,8 @@ export const FileAttachment = Schema.Struct({
   name: Schema.String.pipe(optional),
   description: Schema.String.pipe(optional),
   mention: PromptMention.pipe(optional),
+  // Lines of the original file that the inlined text covers, when the attachment was a line range.
+  range: Schema.Struct({ start: Schema.Int, end: Schema.Int.pipe(optional) }).pipe(optional),
 })
   .annotate({ identifier: "Prompt.FileAttachment" })
   .pipe(
@@ -47,6 +49,7 @@ export const FileAttachment = Schema.Struct({
           name: input.name,
           description: input.description,
           mention: input.mention,
+          range: input.range,
         }),
     })),
   )
@@ -57,7 +60,7 @@ export const MediaRef = Schema.String.check(Schema.isPattern(/^media:[0-9a-f]{64
 })
 export type MediaRef = typeof MediaRef.Type
 
-const { data: _, ...fileAttachmentFields } = FileAttachment.fields
+const { data: _, range: __, ...fileAttachmentFields } = FileAttachment.fields
 
 /**
  * An attachment whose bytes stay on the server, sent to clients that opt in with the experimental `experimental-media-uri`

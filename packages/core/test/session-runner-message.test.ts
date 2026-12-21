@@ -516,8 +516,8 @@ Earlier work
     expect(messages).toHaveLength(1)
     expect(messages[0]?.content.map((part) => (part.type === "text" ? part.text : part.type))).toEqual([
       "Review these attachments",
-      `\n\nAttached directory: ${directory}\n\nindex.ts`,
-      "\n\nAttached file: main.ts\n\nexport const value = 1",
+      `\n\nAttached directory: ${directory} (listing included below)\n\nindex.ts`,
+      "\n\nAttached file: main.ts (content included below; do not read the file again)\n\nexport const value = 1",
     ])
   })
 
@@ -545,7 +545,37 @@ Earlier work
 
     expect(messages).toHaveLength(1)
     expect(messages[0]?.content).toMatchObject([
-      { type: "text", text: `\n\nAttached directory: ${directory}\n\nindex.ts` },
+      { type: "text", text: `\n\nAttached directory: ${directory} (listing included below)\n\nindex.ts` },
+    ])
+  })
+
+  test("names the line range a text attachment covers", () => {
+    const messages = toLLMMessages(
+      [
+        SessionMessage.User.make({
+          id: id("user-attachment-range"),
+          type: "user",
+          text: "",
+          files: [
+            FileAttachment.make({
+              data: Base64.make(Buffer.from("two\nthree").toString("base64")),
+              mime: "text/plain",
+              source: { type: "uri", uri: "file:///project/main.ts?start=2&end=3" },
+              name: "main.ts",
+              range: { start: 2, end: 3 },
+            }),
+          ],
+          time: { created },
+        }),
+      ],
+      model,
+    )
+
+    expect(messages[0]?.content).toMatchObject([
+      {
+        type: "text",
+        text: "\n\nAttached file: main.ts (lines 2-3 included below; read the file if you need the rest)\n\ntwo\nthree",
+      },
     ])
   })
 
@@ -641,7 +671,7 @@ Earlier work
       { type: "text", text: "Inspect these attachments" },
       {
         type: "text",
-        text: "\n\nAttached directory: src/\n\nindex.ts",
+        text: "\n\nAttached directory: src/ (listing included below)\n\nindex.ts",
       },
       { type: "media", media: Media.base64(data, "image/png"), filename: "preview.png" },
     ])
