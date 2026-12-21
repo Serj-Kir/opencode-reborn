@@ -507,8 +507,8 @@ fn render_themes_index(themes_min: &[u8]) -> Result<String, String> {
     writeln!(code, "const EXPECTED_LEN: usize = {};", themes_min.len()).ok();
     writeln!(code, "const EXPECTED_HASH_HI: u64 = 0x{hash_hi:016x};").ok();
     writeln!(code, "const EXPECTED_HASH_LO: u64 = 0x{hash_lo:016x};").ok();
-    writeln!(code, "const DEFAULT_OC2_JSON: &str = {oc2:?};").ok();
-    code.push_str("const ENTRIES: &[(&str, &str, u32, u32)] = &[\n");
+    writeln!(code, "static DEFAULT_OC2_JSON: &str = {oc2:?};").ok();
+    code.push_str("static ENTRIES: &[(&str, &str, u32, u32)] = &[\n");
     for entry in &entries {
         writeln!(code, "    ({:?}, {:?}, {}, {}),", entry.id, entry.name, entry.offset, entry.len)
             .ok();
@@ -554,6 +554,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed={THEMES_SRC}");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo::rustc-check-cfg=cfg(bundle_themes)");
+    println!("cargo::rustc-check-cfg=cfg(rune_wasm_split)");
     println!("cargo::rerun-if-env-changed=OPENCODE_RUNE_BUNDLE_ASSETS");
     let bundle_themes = env::var_os("CARGO_CFG_TARGET_OS").is_some_and(|v| v == "macos")
         && env::var_os("OPENCODE_RUNE_BUNDLE_ASSETS").is_some_and(|v| v == "1");
