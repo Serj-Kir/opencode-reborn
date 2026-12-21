@@ -9,11 +9,15 @@ const state = process.env.XDG_STATE_HOME || (home ? path.join(home, ".local", "s
 
 /** The XDG base directories that root opencode's global paths. */
 export function roots(app: string) {
+  const dataDir = process.env.OPENCODE_DATA_DIR || path.join(data!, app)
+  const cacheDir = process.env.OPENCODE_CACHE_DIR || path.join(cache!, app)
+  const stateDir = process.env.OPENCODE_STATE_DIR || path.join(state!, app)
   return {
-    data: path.join(data!, app),
-    cache: path.join(cache!, app),
+    data: dataDir,
+    cache: cacheDir,
     config: path.join(config!, app),
-    state: path.join(state!, app),
+    state: stateDir,
+    log: process.env.OPENCODE_LOG_DIR || path.join(dataDir, "log"),
     tmp: path.join(os.tmpdir(), app),
   }
 }

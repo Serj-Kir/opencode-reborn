@@ -11,6 +11,7 @@ export function roots(app: string) {
     cache: path.join(root, "cache"),
     config: path.join(root, "config"),
     state: path.join(root, "state"),
+    log: path.join(root, "log"),
     tmp: path.join(root, "tmp"),
   }
 }

@@ -10,7 +10,7 @@ import { Flock } from "./flock.js"
 import { makeGlobalNode } from "./effect/app-node.js"
 
 const app = "opencode"
-const { data, cache, config, state, tmp } = roots(app)
+const { data, cache, config, state, tmp, log } = roots(app)
 
 const paths = {
   get home() {
@@ -18,7 +18,7 @@ const paths = {
   },
   data,
   bin: path.join(cache, "bin"),
-  log: path.join(data, "log"),
+  log,
   repos: path.join(data, "repos"),
   cache,
   config,
