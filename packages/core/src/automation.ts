@@ -1602,6 +1602,17 @@ const layer = Layer.effect(
         return info(record)
       }),
       update: Effect.fn("Automation.update")(function* (input, invocation) {
+        if (
+          input.name === undefined &&
+          input.trigger === undefined &&
+          input.action === undefined &&
+          input.expires === undefined &&
+          input.timeout === undefined &&
+          input.state === undefined
+        )
+          return yield* new InvalidError({
+            reason: "No recognized automation fields to update. Use name, trigger, action, expires, timeout, or state.",
+          })
         const record = yield* findVisible(input.id)
         const owner = record.sessionID === undefined ? undefined : yield* existing(record.sessionID)
         const trigger = input.trigger ?? record.schedule.trigger

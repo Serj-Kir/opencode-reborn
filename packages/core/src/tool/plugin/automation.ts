@@ -111,12 +111,27 @@ export const Plugin = {
           input: UpdateInput,
           output: View,
           options: { namespace: "automation", codemode: true },
-          execute: ({ id, ...changes }, context) =>
-            owned(id, context.sessionID).pipe(
+          execute: ({ id, ...changes }, context) => {
+            if (
+              changes.name === undefined &&
+              changes.trigger === undefined &&
+              changes.action === undefined &&
+              changes.expires === undefined &&
+              changes.timeout === undefined &&
+              changes.state === undefined
+            )
+              return Effect.fail(
+                new ToolFailure({
+                  message:
+                    "No recognized automation fields to update. Use name, trigger, action, expires, timeout, or state.",
+                }),
+              )
+            return owned(id, context.sessionID).pipe(
               Effect.andThen(automations.update({ id, ...changes }, Permission.invocation(context))),
               Effect.map(changed("Updated")),
               Effect.mapError(failure),
-            ),
+            )
+          },
         })
         editor.add({
           name: "list",

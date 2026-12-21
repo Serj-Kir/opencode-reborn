@@ -352,6 +352,7 @@ describe("AutomationTools", () => {
         { id: "aut_1", name: "" },
         { id: "aut_1", trigger: { every: "1 hour" } },
         { id: "aut_1", timeout: true },
+        { id: "aut_1", prompt: "new text" },
         { name: "y" },
       ])
         expect(yield* call(registry, "automation_update", input)).toMatchObject({ metadata: { error: true } })
