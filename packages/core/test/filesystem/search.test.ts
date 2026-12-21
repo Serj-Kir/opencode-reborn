@@ -370,6 +370,26 @@ describe("FileSystemSearch", () => {
     }),
   )
 
+  it.effect("returns indexed files for an empty query in a non-Git directory", () =>
+    Effect.gen(function* () {
+      const layer = AppNodeBuilder.build(FileSystemSearch.node, [
+        Location.node.replace(
+          Layer.succeed(
+            Location.Service,
+            Location.Service.of(location({ directory: AbsolutePath.make("/workspace") })),
+          ),
+        ),
+        Ripgrep.node.replace(ripgrepStub("src/index.ts", () => {})),
+      ])
+
+      yield* Effect.gen(function* () {
+        const search = yield* FileSystemSearch.Service
+        const entries = yield* search.find({ query: "", limit: 20 })
+        expect(entries.map((entry) => entry.path)).toContain(RelativePath.make("src/index.ts"))
+      }).pipe(Effect.provide(layer))
+    }),
+  )
+
   it.effect("reuses location-owned fuzzy targets across index refreshes", () =>
     Effect.gen(function* () {
       let scans = 0
