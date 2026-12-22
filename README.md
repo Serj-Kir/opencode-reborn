@@ -43,7 +43,7 @@ Download the latest Linux x64 headless build from [Releases](https://github.com/
 
 ```bash
 curl -L -o opencode-linux-x64-headless.tar.gz \
-  https://github.com/Serj-Kir/opencode-reborn/releases/download/v2.7.0-fork.7/opencode-linux-x64-headless.tar.gz
+  https://github.com/Serj-Kir/opencode-reborn/releases/download/v2.7.0-fork.8/opencode-linux-x64-headless.tar.gz
 tar -xzf opencode-linux-x64-headless.tar.gz
 install -m 755 opencode ~/.local/bin/opencode
 opencode --version
@@ -56,7 +56,7 @@ The headless archive is built without the Web UI bundle. Platform builds can be 
 Download the latest Windows x64 headless build from [Releases](https://github.com/Serj-Kir/opencode-reborn/releases):
 
 ```powershell
-Invoke-WebRequest -Uri https://github.com/Serj-Kir/opencode-reborn/releases/download/v2.7.0-fork.7/opencode-windows-x64-headless.tar.gz -OutFile opencode-windows-x64-headless.tar.gz
+Invoke-WebRequest -Uri https://github.com/Serj-Kir/opencode-reborn/releases/download/v2.7.0-fork.8/opencode-windows-x64-headless.tar.gz -OutFile opencode-windows-x64-headless.tar.gz
 tar -xzf opencode-windows-x64-headless.tar.gz
 New-Item -ItemType Directory -Force "$env:USERPROFILE\.opencode\bin" | Out-Null
 Move-Item -Force opencode.exe "$env:USERPROFILE\.opencode\bin\opencode.exe"
@@ -79,7 +79,7 @@ To build a standalone headless CLI binary for the current platform:
 
 ```bash
 cd packages/cli
-OPENCODE_VERSION=2.7.0-fork.7 OPENCODE_CHANNEL=latest \
+OPENCODE_VERSION=2.7.0-fork.8 OPENCODE_CHANNEL=latest \
   bun run script/build.ts --single --skip-install --skip-web-ui
 ./dist/cli-$(uname -m)-*/bin/opencode --version
 ```
