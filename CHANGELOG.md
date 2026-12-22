@@ -2,6 +2,23 @@
 
 Release notes for OpenCode V2, newest first.
 
+## v2.7.0-fork.8 — 2026-12-22
+
+Fork release syncing 278 upstream commits, embedding release highlights, and carrying 100 extra upstream fixes.
+
+### Highlights
+
+- **Upstream Sync**: merged 278 upstream commits with desktop performance and accessibility work, the MCP sign-out dialog, Claude web search fixes, and provider stream corrections.
+- **Changelog Window Fixed**: release builds now embed highlights from the repository CHANGELOG at the right path, so the "What's new" dialog opens once after updating to a new fork release.
+- **Fork Improvements**: integrated 100 upstream pull requests ahead of the sync, covering TUI, Code Mode, MCP OAuth, provider gateways, session state, and tool input repair.
+- **Shell & Code Mode**: batched `commands` remain available for the shell tool and native tools stay on by default; the removed upstream `wait` tool and its experiment flag are dropped.
+- **Desktop & Accessibility**: screen-reader labels for header metrics, search pickers, and MCP dialogs, the shared MCP sign-out menu, and removal of the media composer pill.
+
+### Maintenance
+
+- Publish rebuilt Linux x64 and Windows x64 headless builds whose binaries embed these highlights.
+- Update package versions to `2.7.0-fork.8` and refresh README install links.
+
 ## v2.7.0-fork.7 — 2026-12-21
 
 Fork release syncing 106 upstream commits and adding the post-update changelog dialog.
