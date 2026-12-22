@@ -100,21 +100,24 @@ const validate = Schema.makeFilter(
   true,
 )
 
-const input = (wait: boolean, persistent = false) => {
+const input = (persistent = false) => {
   const base = Schema.Struct({
     ...baseFields,
     timeout: Schema.optionalKey(NonNegativeInt).annotate({
       description: `Optional timeout in milliseconds. The foreground wait defaults to ${DEFAULT_TIMEOUT_MS} and is capped at ${MAX_TIMEOUT_MS} (10 minutes). After that, the command moves to the background and you will be notified when it finishes. With background: true, an explicit timeout stops the command.`,
     }),
-    background: Schema.optionalKey(Schema.Boolean).annotate({ description: backgroundParameter(wait) }),
+    background: Schema.optionalKey(Schema.Boolean).annotate({
+      description:
+        "Run the command in the background and return immediately (useful for dev servers and long-running builds). You do not need to use '&' at the end of the command when using this parameter. You will be notified when it completes. DO NOT poll for completion.",
+    }),
   })
   const withMarker = persistent ? Schema.Struct({ ...base.fields, ...ShellPersistent.inputFields }) : base
   return withMarker.check(validate)
 }
 
-export const Input = input(false)
+export const Input = input()
 
-const PersistentInput = input(false, true)
+const PersistentInput = input(true)
 
 const CodeModeInput = Schema.Struct({ ...baseFields }).check(validate)
 

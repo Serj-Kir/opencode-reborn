@@ -2,6 +2,15 @@ import { describe, expect, test } from "bun:test"
 import { currentValue } from "./select-options"
 import { durableEvent, rpcError, secondModel, startSession, startWire } from "./wire-fixture"
 
+function pinAgentModel(
+  acp: Awaited<ReturnType<typeof startWire>>,
+  model: { providerID: string; id: string; variant: string },
+) {
+  const [agent] = acp.server.catalog.agents
+  if (!agent) throw new Error("missing default agent")
+  acp.server.catalog.agents[0] = { ...agent, model }
+}
+
 describe("acp catalog and config options over the wire", () => {
   test("switches model, effort, and mode against the warm catalog", async () => {
     await using acp = await startWire()
@@ -130,7 +139,7 @@ describe("acp catalog and config options over the wire", () => {
 
   test("reports the default agent's pinned variant as the effort a new session runs (#71008)", async () => {
     await using acp = await startWire()
-    acp.server.catalog.agents[0].model = { providerID: "test", id: "test-model", variant: "high" }
+    pinAgentModel(acp, { providerID: "test", id: "test-model", variant: "high" })
     await acp.initialize()
     const session = await acp.newSession()
     expect(currentValue(session, "model")).toBe("test/test-model")
@@ -139,7 +148,7 @@ describe("acp catalog and config options over the wire", () => {
 
   test("reports the model the default agent pins when it differs from the server default (#71008)", async () => {
     await using acp = await startWire()
-    acp.server.catalog.agents[0].model = { providerID: "test", id: "second-model", variant: "low" }
+    pinAgentModel(acp, { providerID: "test", id: "second-model", variant: "low" })
     await acp.initialize()
     const session = await acp.newSession()
     expect(currentValue(session, "model")).toBe("test/second-model")
@@ -148,7 +157,7 @@ describe("acp catalog and config options over the wire", () => {
 
   test("keeps the server default when the default agent's pinned model is not enabled (#71008)", async () => {
     await using acp = await startWire()
-    acp.server.catalog.agents[0].model = { providerID: "test", id: "missing-model", variant: "high" }
+    pinAgentModel(acp, { providerID: "test", id: "missing-model", variant: "high" })
     await acp.initialize()
     const session = await acp.newSession()
     expect(currentValue(session, "model")).toBe("test/test-model")

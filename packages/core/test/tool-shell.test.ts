@@ -4554,6 +4554,7 @@ describe("ShellTool.notify persistent shells", () => {
   const reattachShell = (sessionID: Session.ID, marked = false) =>
     Effect.gen(function* () {
       const jobs = yield* Job.Service
+      const bus = yield* Bus.Service
       const real = yield* Session.Service
       const recorded: Array<Parameters<Session.Interface["synthetic"]>[0]> = []
       const sessions = {
@@ -4584,7 +4585,7 @@ describe("ShellTool.notify persistent shells", () => {
           }),
         ),
       )
-      yield* ShellTool.reattach({ shell, jobs, sessions, sessionID, info })
+      yield* ShellTool.reattach({ shell, jobs, sessions, bus, sessionID, info })
       return recorded
     })
 
