@@ -115,6 +115,7 @@ type Node =
   | {
       readonly kind: "object"
       readonly fields: ReadonlyMap<string, Field>
+      readonly required: ReadonlyArray<PropertyKey>
       readonly extra: JsonSchema.JsonSchema | undefined
     }
   | {
@@ -343,6 +344,7 @@ function compileObject(schema: JsonSchema.JsonSchema): Node {
   return {
     kind: "object",
     fields: new Map<string, Field>(fields),
+    required,
     extra: !patterned && isRecord(schema.additionalProperties) ? schema.additionalProperties : undefined,
   }
 }
