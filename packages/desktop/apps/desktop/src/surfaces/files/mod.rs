@@ -499,22 +499,8 @@ impl FilesHost for App {
         });
     }
 
-    fn html_pose_layer_id(
-        &self,
-        p: &Pal,
-        sid: &str,
-        path: &str,
-    ) -> Option<rune::present::RetainedLayerId> {
-        pose::html_pose_layer_id(self, p, sid, path)
-    }
-
-    fn code_pose_layer_id(
-        &self,
-        p: &Pal,
-        sid: &str,
-        path: &str,
-    ) -> Option<rune::present::RetainedLayerId> {
-        pose::code_pose_layer_id(self, p, sid, path)
+    fn html_owns_pose(&self, sid: &str, path: &str) -> bool {
+        pose::html_owns_pose(self, sid, path)
     }
 
     fn pdf_file_viewer(
@@ -789,12 +775,21 @@ impl Feature<App> for FilesFeature {
             })
             .after("jobs.poll");
         builder
-            .schedule(crate::tick::stage::REACT_PANELS, "files.split", |s, _, tx| split::poll(s, tx))
+            .schedule(crate::tick::stage::REACT_PANELS, "files.split", |s, _, tx| {
+                #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
+                crate::surfaces::code_view::install_workspace_code_unicode_when_loaded();
+                let changed = split::poll(s, tx);
+                #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
+                crate::surfaces::code_view::install_workspace_code_unicode_when_loaded();
+                changed
+            })
             .after("panels.poll");
         // Known/precaution: `files.poll` (`finish_file_link`) can open a side tab mutating
         // `panels::SIDE`, while `review.poll` reads `side_open()` (`should_refresh_on_poll`).
         builder
             .schedule(crate::tick::stage::REACT_PANELS, "files.poll", |s, _, tx| {
+                #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
+                crate::surfaces::code_view::install_workspace_code_unicode_when_loaded();
                 crate::plugin_host::native::files::poll(s, tx)
             })
             .after("review.poll");

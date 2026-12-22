@@ -21737,9 +21737,6 @@
               "full_codemode": {
                 "type": "boolean"
               },
-              "codemode_wait": {
-                "type": "boolean"
-              },
               "subagent_join": {
                 "type": "boolean"
               },

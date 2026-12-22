@@ -302,7 +302,9 @@ fn face_inner(s: &dyn face_ops::FaceOps, p: &Pal, f: &Form, bound: std::rc::Rc<B
     let advance_btn = if live { s.attach_advance(advance_btn, &bound) } else { advance_btn };
     let mut footer = composer_footer_frame(p, s.dock_fade(), allow_custom, custom_mark, input_wrap, advance_btn);
     if live && allow_custom {
-        footer = s.attach_footer_press(footer, &bound);
+        // Keep the clickable padding wrapper a non-focusable group so it does not become an
+        // opaque unnamed button swallowing `q-input` and `q-next` in screen-reader browse mode.
+        footer = s.attach_footer_press(footer, &bound).role("group").focusable(false);
     }
     vec![body, footer]
 }
@@ -339,8 +341,9 @@ fn key_with_ops(
     tx: &mut Tx,
 ) -> bool {
     let (tab, _) = place_dock(s.dock(), &f);
-    let editing_here = editing_key_dock(s.dock(), &f.id, &f.fields[tab].key) || tx.focused() == Some("q-input");
-    if !editing_here && !focus_in_dock(tx.focused()) {
+    let focused = effective_focus(tx);
+    let editing_here = editing_key_dock(s.dock(), &f.id, &f.fields[tab].key) || focused == Some("q-input");
+    if !editing_here && !focus_in_dock(focused) {
         return false;
     }
     if s.dock_busy(&f.id) {
@@ -382,7 +385,7 @@ fn key_with_ops(
         classify_option_key(
             ev,
             nav_step,
-            tx.focused(),
+            effective_focus(tx),
             tx.key_repeat(),
             n,
             allow_custom,
@@ -517,11 +520,11 @@ fn submit_list_answer_ops(
     tx: &mut Tx,
 ) {
     let has_typed = s.dock().custom_on(&f.key(tab)) && has_typed_text_dock(s.dock(), f, tab, true);
-    let editing_here = editing_key_dock(s.dock(), &f.id, &f.fields[tab].key) || tx.focused() == Some("q-input");
-    let in_list = tx
-        .focused()
+    let focused = effective_focus(tx);
+    let editing_here = editing_key_dock(s.dock(), &f.id, &f.fields[tab].key) || focused == Some("q-input");
+    let in_list = focused
         .is_some_and(|k| k.starts_with("q-options-") || k.starts_with("q-opt-"))
-        || (tx.focused().is_none() && !has_typed);
+        || (focused.is_none() && !has_typed);
     if in_list
         && let Some(i) = active_option_ops(s, f, tab, row_count(&f.fields[tab]), editing_here)
         && !f.multi(tab)

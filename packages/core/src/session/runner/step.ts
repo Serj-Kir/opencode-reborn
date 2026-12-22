@@ -62,7 +62,7 @@ interface Input {
   readonly lastStep?: boolean
   /** The runner owns compaction policy; the attempt invokes it only before durable output. */
   readonly recoverOverflow: Effect.Effect<boolean>
-  /** Tries reducing request media after a provider rejection before durable output. */
+  /** Tightens learned media bounds after a media-limit or payload-too-large rejection before durable output. */
   readonly recoverMedia?: (failure: AIError, request: LLMRequest) => Effect.Effect<boolean>
   /** Records that the route rejects empty thinking signatures, so the retry drops unsigned thinking. */
   readonly recoverSignature: Effect.Effect<boolean>
@@ -165,26 +165,13 @@ export const make = Effect.gen(function* () {
                   if (input.endsTurnTool !== undefined && event.name === input.endsTurnTool) endsTurn = true
                   return publisher.toolExecution(event.id, event.name, outcome)
                 }),
-                // A failed tool's message reaches the model like its output does, so it gets the same limits.
-                // Bound the canonical message, which may come from the failure's cause, not the wrapper's own.
-                Effect.catchTag("Tool.Error", (error) => {
-                  const sessionError = toSessionError(error)
-                  return toolOutput.truncate({ content: [{ type: "text", text: sessionError.message }] }).pipe(
-                    Effect.flatMap((bounded) =>
-                      publisher.failTool(
-                        event.id,
-                        {
-                          ...sessionError,
-                          message: bounded.content
-                            .flatMap((item) => (item.type === "text" ? [item.text] : []))
-                            .join("\n"),
-                        },
-                        error.metadata,
-                      ),
-                    ),
-                    Effect.asVoid,
-                  )
-                }),
+                Effect.catchTag("Tool.Error", (error) =>
+                  Effect.gen(function* () {
+                    const failure = toSessionError(error)
+                    const message = yield* ToolOutput.truncateText(toolOutput, failure.message)
+                    yield* publisher.failTool(event.id, { ...failure, message }, error.metadata)
+                  }),
+                ),
               ),
             ).pipe(Effect.forkScoped),
           })
@@ -256,11 +243,7 @@ export const make = Effect.gen(function* () {
         if (
           !recorded.outputStarted &&
           streamFailure instanceof AIError &&
-          (streamFailure.reason._tag === "MediaLimit" ||
-            streamFailure.reason._tag === "PayloadTooLarge" ||
-            (streamFailure.reason._tag === "InvalidRequest" &&
-              streamFailure.status === 400 &&
-              streamFailure.message === "Upstream request failed: [400] Invalid image or video input")) &&
+          (streamFailure.reason._tag === "MediaLimit" || streamFailure.reason._tag === "PayloadTooLarge") &&
           input.recoverMedia !== undefined &&
           (yield* restore(input.recoverMedia(streamFailure, input.prepared.request)))
         ) {

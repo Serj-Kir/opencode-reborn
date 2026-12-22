@@ -27,6 +27,8 @@ pub use ui::{status_dot, status_ink};
 pub const OVERLAY_ID: &str = "dialog.mcp";
 /// Overlay stack identifier for the MCP browser OAuth sign-in dialog (`opencode_kernel::OverlayStack`).
 pub const SIGN_IN_OVERLAY_ID: &str = "dialog.mcp.sign_in";
+/// Overlay stack identifier for the MCP sign-out confirmation dialog (`opencode_kernel::OverlayStack`).
+pub const SIGN_OUT_OVERLAY_ID: &str = "dialog.mcp.sign_out";
 
 /// How long one connect, disconnect or sign-in may run before it gives up.
 pub const TOGGLE_TIMEOUT_S: f64 = 60.0;
@@ -40,8 +42,6 @@ pub enum Detail {
     /// `error` is the server's latest failure, kept while a retry runs; `copied` is the error
     /// text last copied.
     Open { attempt: Attempt, name: String, error: String, copied: Option<String> },
-    /// Confirms removing every stored OAuth credential for one server.
-    ConfirmSignOut { name: String },
 }
 
 pub struct Dialog {
@@ -54,18 +54,18 @@ pub struct Dialog {
     pub detail: Detail,
 }
 
-/// The credential operation a toggle is performing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ToggleOperation {
-    Toggle,
-    Reauthenticate,
-    SignOut,
+/// Target of the open MCP sign-out confirmation dialog.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignOut {
+    pub server: ServerKey,
+    pub dir: String,
+    pub name: String,
 }
 
 /// One server's connect, disconnect or sign-in in flight (`McpToggle`), in a folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Toggle {
-    pub operation: ToggleOperation,
+    pub sign_out: bool,
     pub server: ServerKey,
     pub dir: String,
     pub name: String,
@@ -100,7 +100,6 @@ pub enum McpRequest {
     OauthComplete { dir: String, integration: String, attempt: String, submit: Attempt, code: String },
     SyncAfterSignIn { dir: String, attempt: String, sync: Attempt, replace: Vec<String> },
     OauthCancel { dir: String, integration: String, attempt: String },
-    Reauthenticate { toggle: Toggle },
     SignOut { toggle: Toggle },
 }
 
@@ -163,7 +162,7 @@ pub trait McpHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback + open
     fn auto_focus_composer(&mut self, tx: &mut Tx) {
         let _ = tx;
     }
-    /// The cached integration behind an OAuth-capable MCP server, when catalogs have loaded it.
+    /// The cached integration behind an MCP server, when catalogs have loaded it.
     fn integration_on(&self, _server: &ServerKey, _dir: &str, _id: &str) -> Option<Integration> {
         None
     }
@@ -201,6 +200,8 @@ pub struct Mcp {
     issued: Seq,
     /// The sign-in that also takes a pasted redirect URL.
     pub sign_in: Option<sign_in::SignIn>,
+    /// Open sign-out confirmation dialog, independent of `open`.
+    pub sign_out: Option<SignOut>,
 }
 
 impl Mcp {
@@ -363,8 +364,12 @@ pub fn close_for_server(host: &mut dyn McpHost, server: &ServerKey, permanent: b
     };
     let close_open = permanent && mcp.open.as_ref().is_some_and(|o| host.same_peer_key(&o.server, server));
     let close_sign_in = mcp.sign_in.as_ref().is_some_and(|x| host.same_peer_key(&x.server, server));
-    if !close_open && !close_sign_in {
+    let close_confirm = mcp.sign_out.as_ref().is_some_and(|x| host.same_peer_key(&x.server, server));
+    if !close_open && !close_sign_in && !close_confirm {
         return;
+    }
+    if close_confirm {
+        close_sign_out(host, tx);
     }
     if close_sign_in {
         sign_in::close_for_server(host, permanent, tx);
@@ -417,25 +422,29 @@ pub fn toggle_server_on(host: &mut dyn McpHost, server: ServerKey, dir: &str, na
     apply_effects(host, effects, &mut Tx::default());
 }
 
-/// Starts a fresh OAuth sign-in while a server is already connected, replacing its old credentials
-/// only after the replacement succeeds.
-pub fn reauthenticate_server_on(host: &mut dyn McpHost, server: ServerKey, dir: &str, name: &str) {
-    let status = host.mcp().servers_on(&server, dir).and_then(|l| l.iter().find(|s| s.name == name)).map(|s| s.status.clone());
-    let effects = step(host.mcp_mut(), Event::ReauthenticateRequested { server, dir, name, status: status.as_ref() });
-    apply_effects(host, effects, &mut Tx::default());
-}
-
-/// Asks before removing a server's stored OAuth credentials.
-pub fn prompt_sign_out(host: &mut dyn McpHost, server: ServerKey, dir: &str, name: &str) {
-    let needs_open = host.mcp().open.as_ref().is_none_or(|open| open.server != server || open.dir != dir);
-    if needs_open {
-        open_dialog_on(host, server.clone(), dir.to_owned(), None, &mut Tx::default());
+/// Asks before removing a server's stored credentials.
+pub fn prompt_sign_out(host: &mut dyn McpHost, server: ServerKey, dir: &str, name: &str, tx: &mut Tx) {
+    tx.instant();
+    let was_open = host.mcp().sign_out.is_some();
+    host.mcp_mut().sign_out = Some(SignOut { server, dir: dir.to_owned(), name: name.to_owned() });
+    if !was_open {
+        let return_focus = tx.focused().map(str::to_owned);
+        host.on_overlay_opened(SIGN_OUT_OVERLAY_ID, return_focus);
     }
-    let effects = step(host.mcp_mut(), Event::SignOutPrompted { server, dir, name });
-    apply_effects(host, effects, &mut Tx::default());
 }
 
-/// Confirms and removes a server's stored OAuth credentials.
+/// Closes the sign-out confirmation dialog without removing credentials.
+pub fn close_sign_out(host: &mut dyn McpHost, tx: &mut Tx) {
+    if host.mcp().sign_out.is_none() {
+        return;
+    }
+    tx.instant();
+    host.mcp_mut().sign_out = None;
+    host.on_overlay_closed(SIGN_OUT_OVERLAY_ID);
+    host.auto_focus_composer(tx);
+}
+
+/// Confirms and removes a server's stored credentials.
 pub fn confirm_sign_out(host: &mut dyn McpHost, server: ServerKey, dir: &str, name: &str) {
     let status = host.mcp().servers_on(&server, dir).and_then(|l| l.iter().find(|s| s.name == name)).map(|s| s.status.clone());
     let effects = step(host.mcp_mut(), Event::SignOutConfirmed { server, dir, name, status: status.as_ref() });
@@ -497,12 +506,19 @@ pub fn key(host: &mut dyn McpHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if sign_in::key(host, ev, tx) {
         return true;
     }
+    if host.mcp().sign_out.is_some() {
+        if ev.key == Key::Escape {
+            close_sign_out(host, tx);
+            return true;
+        }
+        return false;
+    }
     if host.can_toggle_shortcut() && host.is_toggle_bind(ev, tx) {
         toggle_dialog(host, tx);
         return true;
     }
     let detail_open = match &host.mcp().open {
-        Some(open) => matches!(open.detail, Detail::Open { .. } | Detail::ConfirmSignOut { .. }),
+        Some(open) => matches!(open.detail, Detail::Open { .. }),
         None => return false,
     };
     if ev.key == Key::Escape {
@@ -525,7 +541,7 @@ pub(crate) fn apply_listed(host: &mut dyn McpHost, server: &ServerKey, dir: &str
         let Some(open) = mcp.open.as_ref().filter(|o| o.server == *server && o.dir == dir) else { return };
         let name = match &open.detail {
             Detail::Closed => return,
-            Detail::Opening { name, .. } | Detail::Open { name, .. } | Detail::ConfirmSignOut { name, .. } => name.clone(),
+            Detail::Opening { name, .. } | Detail::Open { name, .. } => name.clone(),
         };
         let status = mcp.servers_on(server, dir).and_then(|l| l.iter().find(|s| s.name == name)).map(|s| s.status.clone());
         step(mcp, Event::ServerSynced { loaded: true, status: status.as_ref() })
@@ -537,7 +553,6 @@ fn apply_effects(host: &mut dyn McpHost, effects: Vec<Effect>, tx: &mut Tx) {
     for effect in effects {
         match effect {
             Effect::RunToggle(toggle, enabled) => run_operation(host, toggle.clone(), McpRequest::Toggle { toggle, enabled }),
-            Effect::RunReauthenticate(toggle) => run_operation(host, toggle.clone(), McpRequest::Reauthenticate { toggle }),
             Effect::RunSignOut(toggle) => run_operation(host, toggle.clone(), McpRequest::SignOut { toggle }),
             Effect::OpenExternal(url) => {
                 if !host.is_headless() {
@@ -551,6 +566,7 @@ fn apply_effects(host: &mut dyn McpHost, effects: Vec<Effect>, tx: &mut Tx) {
                 }
             }
             Effect::ToastFailed(message) => host.toast_fail(opencode_i18n::t!("common.requestFailed").to_owned(), message),
+            Effect::CloseSignOut => close_sign_out(host, tx),
             Effect::ToastSignedOut(name) => host.toast_succeed(opencode_i18n::t!("dialog.mcp.signOut.done", name = name).to_owned(), String::new()),
             Effect::ToastTimedOut(name) => {
                 host.toast_fail(opencode_i18n::t!("common.requestFailed").to_owned(), format!("{name} took too long to respond"));
@@ -604,7 +620,8 @@ fn apply_settled(host: &mut dyn McpHost, toggle: &Toggle, outcome: ToggleOutcome
                     apply_effects(host, effects, tx);
                 }
             }
-            let failed = (toggle.operation == ToggleOperation::Toggle).then(|| {
+            // Signing out of an already-failed server succeeds when the request succeeds.
+            let failed = (!toggle.sign_out).then(|| {
                 list.iter().find(|x| x.name == toggle.name).and_then(|x| match &x.status {
                     McpStatus::Failed(e) => Some(e.clone()),
                     _ => None,
@@ -660,16 +677,6 @@ pub(crate) fn open_error_from_row(host: &mut dyn McpHost, server: &ServerKey, di
 pub(crate) fn toggle_from_ui(host: &mut dyn McpHost, server: &ServerKey, dir: &str, name: &str, enabled: bool, tx: &mut Tx) {
     tx.instant();
     toggle_server_on(host, server.clone(), dir, name, enabled);
-}
-
-pub(crate) fn reauthenticate_from_ui(host: &mut dyn McpHost, server: &ServerKey, dir: &str, name: &str, tx: &mut Tx) {
-    tx.instant();
-    reauthenticate_server_on(host, server.clone(), dir, name);
-}
-
-pub(crate) fn prompt_sign_out_from_ui(host: &mut dyn McpHost, server: &ServerKey, dir: &str, name: &str, tx: &mut Tx) {
-    tx.instant();
-    prompt_sign_out(host, server.clone(), dir, name);
 }
 
 pub(crate) fn confirm_sign_out_from_ui(host: &mut dyn McpHost, server: &ServerKey, dir: &str, name: &str, tx: &mut Tx) {

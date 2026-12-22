@@ -124,12 +124,46 @@ fn ctrl_c_copies_a_keyboard_selection_in_the_prompt() {
 }
 
 #[test]
+fn primary_and_both_copy_modes_route_selection_and_ctrl_c() {
+    let capture = testing::capture();
+    let app = TestApp::new(100, 30);
+    let _tui = mount(&app, support::component_info(json!({ "terminal": { "copy": "primary" } })), None);
+    let (x, y) = find(&app, "/project");
+    app.drag((x, y), (x + 7, y));
+    assert!(capture.0.copied.borrow().is_empty());
+    assert_eq!(*capture.0.primary.borrow(), ["/project"]);
+    assert!(!app.text().contains("Copied to clipboard"));
+    app.press("ctrl+c");
+    wait_for(&app, "Copied to clipboard");
+    assert!(!app.app().is_quitting());
+    app.mouse(MouseEventKind::Down(MouseButton::Right), x, y);
+    assert_eq!(*capture.0.copied.borrow(), ["/project", "/project"]);
+
+    let capture = testing::capture();
+    let app = TestApp::new(100, 30);
+    let _tui = mount(&app, support::component_info(json!({ "terminal": { "copy": "both" } })), None);
+    let (x, y) = find(&app, "/project");
+    app.drag((x, y), (x + 7, y));
+    wait_for(&app, "Copied to clipboard");
+    assert_eq!(*capture.0.copied.borrow(), ["/project"]);
+    assert_eq!(*capture.0.primary.borrow(), ["/project"]);
+    app.mouse(MouseEventKind::Down(MouseButton::Right), x, y);
+    assert_eq!(capture.0.copied.borrow().len(), 1);
+    app.press("ctrl+c");
+    assert_eq!(app.app().selected_text(), None);
+    assert!(app.app().is_quitting());
+}
+
+#[test]
 fn copies_drop_nul() {
     let capture = testing::capture();
     let app = TestApp::new(80, 24);
     let tui = mount(&app, support::component_info(json!({})), None);
     assert!(opencode_tui::features::selection::copy(&tui, "a\0b", "Copied to clipboard"));
     assert_eq!(*capture.0.copied.borrow(), ["ab"]);
+    assert!(opencode_tui::features::selection::put_primary(app.app(), "a\0b"));
+    assert!(!opencode_tui::features::selection::put_primary(app.app(), "\0"));
+    assert_eq!(*capture.0.primary.borrow(), ["ab"]);
 }
 
 #[test]

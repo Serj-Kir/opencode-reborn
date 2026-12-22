@@ -22,10 +22,8 @@ export const registry = {
     "Offer a model's faster and slower service tiers (fast, flex…) as speeds of that model: one entry in the model picker with a speed selector, instead of a separate entry per tier such as gpt-5.5-fast.",
   full_codemode:
     "Enable the full Code Mode work in progress. Off by default because direct native tools batch work in one model turn without a script call per command; opt in with OPENCODE_FLAGS=full_codemode or experimental.full_codemode: true.",
-  codemode_wait:
-    "Offer the wait tool for background jobs. Requires full Code Mode and explicit opt-in on every channel.",
   subagent_join:
-    "Let subagent work join before it reports: mark a shell persistent to keep it running after its session reports, and stop offering the wait tool.",
+    "Let subagent work join before it reports: mark a shell persistent to keep it running after its session reports.",
   codemode_repl:
     "Keep Code Mode top-level declarations alive across execute calls within a session, persisted to SQLite with lazy unloading of cold bindings. Requires full_codemode.",
   codemode_shell_timeout:
@@ -63,7 +61,7 @@ export type Key = keyof typeof registry
 /** Flags the server reports to clients at `GET /api/experimental/flag`, so they can adapt their UI. */
 export const ui: readonly Key[] = ["full_codemode", "mcp_apps", "sidebar_multi_select", "no_project"]
 
-export const optInOnly: ReadonlySet<Key> = new Set(["todo", "codemode_wait", "full_codemode", "model_speeds"])
+export const optInOnly: ReadonlySet<Key> = new Set(["todo", "full_codemode", "model_speeds"])
 
 /** Flags that stay off outside local and dev builds, whatever `OPENCODE_FLAGS` or config say. */
 export const localOnly: ReadonlySet<Key> = new Set(["opencode_api"])
