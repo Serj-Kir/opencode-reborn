@@ -3,6 +3,7 @@ export * as ConfigPluginSource from "./source.js"
 import { Directory, Document, type Entry } from "@opencode/schema/config"
 import { ConfigPlugin } from "@opencode/schema/config/plugin"
 import { FSUtil } from "@opencode/util/fs-util"
+import { Global } from "@opencode/util/global"
 import { containsDirectory, sameDirectory } from "@opencode/util/path"
 import { Host } from "@opencode/plugin/host"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
@@ -44,6 +45,7 @@ export const layer = Layer.effect(
     const watcher = yield* Watcher.Service
     const fs = yield* FSUtil.Service
     const location = yield* Location.Service
+    const global = yield* Global.Service
     const configuredChanges = yield* PubSub.unbounded<void>()
     const watched = new Set<string>()
 
@@ -80,7 +82,7 @@ export const layer = Layer.effect(
     return Service.of({
       operations: Effect.fn("ConfigPluginSource.operations")(function* () {
         const entries = yield* config.entries()
-        const operations = yield* scan(fs, location, entries, yield* flags.enabled("plugin_options"))
+        const operations = yield* scan(fs, location, global.home, entries, yield* flags.enabled("plugin_options"))
         yield* watchConfiguredSources(entries, operations)
         return operations
       }),
@@ -103,7 +105,7 @@ export const layer = Layer.effect(
 export const node = makeLocationNode({
   service: Service,
   layer,
-  deps: [Config.node, Flag.node, FSUtil.node, Watcher.node, Location.node],
+  deps: [Config.node, Flag.node, FSUtil.node, Global.node, Watcher.node, Location.node],
 })
 
 export const empty = makeLocationNode({
@@ -135,6 +137,7 @@ function parse(input: ConfigPlugin.Plugin, pluginOptions: boolean): Operation {
 const scan = Effect.fn("ConfigPluginSource.scan")(function* (
   fs: FSUtil.Interface,
   location: Location.Interface,
+  home: string,
   entries: readonly Entry[],
   pluginOptions: boolean,
 ) {
@@ -158,7 +161,7 @@ const scan = Effect.fn("ConfigPluginSource.scan")(function* (
           ? fileURLToPath(operation.target)
           : operation.target.startsWith("./") || operation.target.startsWith("../")
             ? path.resolve(directory, operation.target)
-            : operation.target
+            : FSUtil.expandHome(operation.target, home)
         return { ...operation, target }
       }),
     )
@@ -188,7 +191,14 @@ const scan = Effect.fn("ConfigPluginSource.scan")(function* (
       if (directory && entrypoints.server) {
         const root = yield* fs.resolve(operation.target)
         const resolved = yield* fs.resolve(fileURLToPath(entrypoints.server))
-        if (!FSUtil.contains(root, resolved)) return []
+        if (!FSUtil.contains(root, resolved)) {
+          yield* Effect.logWarning("ignoring plugin whose server entrypoint resolves outside its directory", {
+            target: operation.target,
+            root,
+            entrypoint: resolved,
+          })
+          return []
+        }
       }
       // The `./gui-experimental` manifest is left out: its content keys the GUI's own revision, so editing it reloads
       // the GUI without restarting this and every later server plugin.

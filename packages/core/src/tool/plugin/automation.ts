@@ -91,7 +91,7 @@ export const Plugin = {
         editor.namespace({
           name: "automation",
           description:
-            "Schedule recurring or one-off jobs (cron jobs, timers, reminders). Each one runs a prompt or Code Mode action at a time, every interval, on a cron or when a connected MCP server pushes an event. Use these when the user asks you to schedule, remind, repeat or check back on something, instead of waiting, sleeping or polling.",
+            "Schedule recurring or one-off jobs (cron jobs, timers, reminders). Each one runs a prompt or Code Mode action at a time, every interval, on a cron or when a connected MCP server sends an event. Use these when the user asks you to schedule, remind, repeat or check back on something, instead of waiting, sleeping or polling.",
         })
         editor.add({
           name: "create",
@@ -111,27 +111,21 @@ export const Plugin = {
           input: UpdateInput,
           output: View,
           options: { namespace: "automation", codemode: true },
-          execute: ({ id, ...changes }, context) => {
-            if (
-              changes.name === undefined &&
-              changes.trigger === undefined &&
-              changes.action === undefined &&
-              changes.expires === undefined &&
-              changes.timeout === undefined &&
-              changes.state === undefined
-            )
-              return Effect.fail(
-                new ToolFailure({
-                  message:
-                    "No recognized automation fields to update. Use name, trigger, action, expires, timeout, or state.",
-                }),
-              )
-            return owned(id, context.sessionID).pipe(
-              Effect.andThen(automations.update({ id, ...changes }, Permission.invocation(context))),
+          execute: ({ id, ...changes }, context) =>
+            owned(id, context.sessionID).pipe(
+              // Decoding drops unknown keys, so a call like `{ id, prompt }` would otherwise save nothing and report success.
+              Effect.andThen(
+                Object.values(changes).some((value) => value !== undefined)
+                  ? automations.update({ id, ...changes }, Permission.invocation(context))
+                  : Effect.fail(
+                      new Automation.InvalidError({
+                        reason: `No changes given. Pass at least one of ${Object.keys(Automation.Update.fields).join(", ")}; a prompt goes under action, like { type: "prompt", prompt }.`,
+                      }),
+                    ),
+              ),
               Effect.map(changed("Updated")),
               Effect.mapError(failure),
-            )
-          },
+            ),
         })
         editor.add({
           name: "list",

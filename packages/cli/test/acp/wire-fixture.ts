@@ -433,6 +433,7 @@ export function permissionAsked(
     readonly save?: EventData<"permission.asked">["save"]
     readonly metadata?: EventData<"permission.asked">["metadata"]
     readonly source?: { readonly type: "tool"; readonly messageID: string; readonly id: string }
+    readonly message?: string
   } = {},
 ) {
   return ephemeralEvent("permission.asked", {
@@ -441,6 +442,7 @@ export function permissionAsked(
     action: input.action ?? "shell",
     resources: input.resources ?? ["*"],
     ...(input.save ? { save: input.save } : {}),
+    ...(input.message ? { message: input.message } : {}),
     metadata: input.metadata ?? { command: "printf hello" },
     ...(input.source ? { source: input.source } : {}),
   })

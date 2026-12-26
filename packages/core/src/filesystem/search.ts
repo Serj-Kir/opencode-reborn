@@ -37,7 +37,7 @@ function search(index: ReturnType<typeof emptyIndex>, input: FileSystem.FindInpu
       : input.type === "directory"
         ? Array.from(index.directories.values())
         : [...index.files.values(), ...index.directories.values()]
-  // An empty query lists the index: fuzzysort matches nothing without `all`.
+  // `all` lists entries for an empty query (e.g. a bare `@`), as the fff backend does.
   const result = fuzzysort.go(input.query, items, { limit: input.limit ?? 50, all: true })
   // Targets are owned by the current location index. The only global fuzzysort
   // state left is its query cache, which must not retain every query forever.

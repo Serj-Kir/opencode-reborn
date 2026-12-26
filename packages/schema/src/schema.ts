@@ -40,7 +40,7 @@ export const DateTimeUtcFromMillis = Schema.Finite.check(
   Schema.isBetween({ minimum: -MaxEpochMillis, maximum: MaxEpochMillis }),
 ).pipe(
   Schema.decodeTo(Schema.DateTimeUtc, {
-    decode: SchemaGetter.transform((value) => DateTime.makeUnsafe(value)),
+    decode: SchemaGetter.dateTimeUtcFromInput(),
     encode: SchemaGetter.transform((value) => DateTime.toEpochMillis(value)),
   }),
 )

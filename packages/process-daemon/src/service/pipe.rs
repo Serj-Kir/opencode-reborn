@@ -37,7 +37,7 @@ mod unix;
 mod windows;
 
 #[cfg(unix)]
-pub(in crate::service) use unix::Process;
+pub(in crate::service) use unix::{Process, has_exited};
 #[cfg(windows)]
 pub(in crate::service) use windows::Process;
 
@@ -244,6 +244,8 @@ fn start_pipe(
         killer: Mutex::new(Box::new(ProcessKiller(Arc::clone(&process)))),
         cancel: Mutex::new(Some(cancel)),
         process: Some(process),
+        #[cfg(unix)]
+        pty_child: None,
         info,
         #[cfg(not(windows))]
         pending_refresh: Mutex::new(None),

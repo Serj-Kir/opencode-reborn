@@ -10,7 +10,6 @@ import { ToolFailureWithNote } from "../session/to-session-error.js"
 
 // Repairs apply only when the input schema unambiguously supports them:
 // - Stringified root or nested object: '{"limit":"20"}' -> { limit: 20 }
-// - Closed object: { limit: "20", extra: true } -> { limit: 20 }
 // - Optional null or empty-object placeholder: { limit: null } -> {}
 // - Numeric or boolean string: { limit: "20", enabled: "false" } -> { limit: 20, enabled: false }
 // - Nullable field: { count: "2" } -> { count: 2 }
@@ -18,6 +17,7 @@ import { ToolFailureWithNote } from "../session/to-session-error.js"
 // - Positional tuple: { pair: ["2", "false"] } -> { pair: [2, false] }
 // - Typed dictionary: { counts: { first: "2" } } -> { counts: { first: 2 } }
 // - Nested fields and local references: { items: [{ count: "2" }] } -> { items: [{ count: 2 }] }
+// Unknown properties are left in place for the tool to accept or reject.
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
 const maxDepth = 6
@@ -99,14 +99,17 @@ type Node =
   | { readonly kind: "none" }
   | { readonly kind: "ref"; readonly defs: "$defs" | "definitions"; readonly name: string }
   | { readonly kind: "types"; readonly types: ReadonlySet<unknown>; readonly narrowed: JsonSchema.JsonSchema }
-  | { readonly kind: "union"; readonly types: ReadonlySet<unknown>; readonly candidate: JsonSchema.JsonSchema }
+  | {
+      readonly kind: "union"
+      readonly types: ReadonlySet<unknown>
+      readonly candidates: ReadonlyArray<JsonSchema.JsonSchema>
+    }
   | { readonly kind: "number"; readonly integer: boolean }
   | { readonly kind: "boolean" }
   | {
       readonly kind: "object"
       readonly fields: ReadonlyMap<string, Field>
       readonly required: ReadonlyArray<PropertyKey>
-      readonly closed: boolean
       readonly extra: JsonSchema.JsonSchema | undefined
     }
   | {
@@ -135,12 +138,25 @@ function repair(value: unknown, schema: JsonSchema.JsonSchema, root: JsonSchema.
     return isRecord(target) ? repair(value, target, root, depth + 1) : value
   }
   if (node.kind === "types") {
-    if ((value === null && node.types.has("null")) || node.types.has(typeof value)) return value
+    if (matchesType(value, node.types)) return value
     return repair(value, node.narrowed, root, depth + 1)
   }
   if (node.kind === "union") {
-    if (value === null || node.types.has(typeof value)) return value
-    return repair(value, node.candidate, root, depth + 1)
+    if (node.candidates.length === 1) {
+      if (matchesType(value, node.types)) return value
+      return repair(value, node.candidates[0]!, root, depth + 1)
+    }
+    // Models sometimes stringify arrays or objects for a string|container union. Only rewrite a
+    // string when it parses to a container that one of the non-string branches accepts.
+    if (typeof value !== "string") return value
+    const parsed = Option.getOrUndefined(decodeJson(value))
+    if (!Array.isArray(parsed) && !isRecord(parsed)) return value
+    for (const candidate of node.candidates) {
+      if (candidate.type === "string" || !containerMatches(parsed, candidate, root)) continue
+      const repaired = repair(parsed, candidate, root, depth + 1)
+      if (containerMatches(repaired, candidate, root)) return repaired
+    }
+    return value
   }
   if (node.kind === "number") {
     if (typeof value !== "string" || value.trim() === "") return value
@@ -161,17 +177,14 @@ function repairObject(
 ): unknown {
   const parsed = typeof value === "string" ? Option.getOrUndefined(decodeJson(value)) : value
   if (!isRecord(parsed)) return value
-  const closed = node.closed && node.required.every((key) => Object.hasOwn(parsed, key))
 
   return Object.keys(parsed).reduce((result, key) => {
     const current = parsed[key]
     const field = node.fields.get(key)
-    const schema = field ? field.schema : closed ? undefined : node.extra
-    const drop = field
-      ? current === null
-        ? field.dropsNull
-        : field.dropsEmpty && isRecord(current) && Object.keys(current).length === 0
-      : closed
+    const schema = field ? field.schema : node.extra
+    const drop =
+      field !== undefined &&
+      (current === null ? field.dropsNull : field.dropsEmpty && isRecord(current) && Object.keys(current).length === 0)
     const next = drop ? removed : schema ? repair(current, schema, root, depth + 1) : current
     if (next === current) return result
     const copy = result === parsed ? { ...parsed } : result
@@ -219,8 +232,7 @@ function repairArray(
   return compatible ? [repaired] : value
 }
 
-// Models pass `cwd` for shell's `workdir`, which the closed-object repair would otherwise drop, running the command in
-// the wrong directory. Renamed unless the call passed `workdir` too.
+// Models pass `cwd` for shell's `workdir`. Renamed unless the call passed `workdir` too.
 function renameCwd(input: unknown): unknown {
   if (!isRecord(input) || !Object.hasOwn(input, "cwd") || Object.hasOwn(input, "workdir")) return input
   const { cwd, ...rest } = input
@@ -233,6 +245,38 @@ function facts(schema: JsonSchema.JsonSchema) {
   const node = compile(schema)
   nodes.set(schema, node)
   return node
+}
+
+function matchesType(value: unknown, types: ReadonlySet<unknown>) {
+  if (value === null) return types.has("null")
+  if (Array.isArray(value)) return types.has("array")
+  if (typeof value === "object") return types.has("object")
+  return types.has(typeof value)
+}
+
+function containerMatches(
+  value: unknown,
+  schema: JsonSchema.JsonSchema,
+  root: JsonSchema.JsonSchema,
+  depth = 0,
+): boolean {
+  if (depth > maxDepth) return false
+  const node = facts(schema)
+  if (node.kind === "ref") {
+    const definitions = root[node.defs]
+    const target = isRecord(definitions) && Object.hasOwn(definitions, node.name) ? definitions[node.name] : undefined
+    return isRecord(target) ? containerMatches(value, target, root, depth + 1) : false
+  }
+  if (node.kind === "types") return matchesType(value, node.types)
+  if (node.kind === "union")
+    return node.candidates.some((candidate) => containerMatches(value, candidate, root, depth + 1))
+  if (node.kind === "number")
+    return typeof value === "number" && Number.isFinite(value) && (!node.integer || Number.isSafeInteger(value))
+  if (node.kind === "boolean") return typeof value === "boolean"
+  if (node.kind === "object")
+    return isRecord(value) && node.required.every((key) => Object.hasOwn(value, String(key)))
+  if (node.kind === "array") return Array.isArray(value)
+  return false
 }
 
 function compile(schema: JsonSchema.JsonSchema): Node {
@@ -262,9 +306,9 @@ function compile(schema: JsonSchema.JsonSchema): Node {
     const branches: unknown = Array.isArray(schema.anyOf) ? schema.anyOf : schema.oneOf
     if (!Array.isArray(branches) || !branches.every(isRecord)) return { kind: "none" }
     const candidates = branches.filter((branch) => branch.type !== "null")
-    return candidates.length === 1
-      ? { kind: "union", types: new Set(branches.map((branch) => branch.type)), candidate: candidates[0] }
-      : { kind: "none" }
+    return candidates.length === 0
+      ? { kind: "none" }
+      : { kind: "union", types: new Set(branches.map((branch) => branch.type)), candidates }
   }
 
   if (schema.type === "number" || schema.type === "integer")
@@ -295,7 +339,6 @@ function compileObject(schema: JsonSchema.JsonSchema): Node {
     kind: "object",
     fields: new Map<string, Field>(fields),
     required,
-    closed: schema.additionalProperties === false && !patterned && !composed,
     extra: !patterned && isRecord(schema.additionalProperties) ? schema.additionalProperties : undefined,
   }
 }

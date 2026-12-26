@@ -604,5 +604,8 @@
   "session.running.stop.image": "Отменить создание изображения",
   "session.running.stop.video": "Отменить создание видео",
   "rune.settings.appearance.row.screenReader.title": "Программа чтения с экрана",
-  "rune.settings.appearance.row.screenReader.description": "Объявлять статус чата и включать поддержку программ чтения с экрана или определять автоматически"
+  "rune.settings.appearance.row.screenReader.description": "Объявлять статус чата и включать поддержку программ чтения с экрана или определять автоматически",
+  "rune.location.home": "Домашняя папка",
+  "rune.settings.experimental.row.homeFolder.description": "Закрепите домашнюю папку в списке выбора проектов и начинайте в ней новые сессии, когда проект не выбран.",
+  "rune.settings.experimental.row.homeFolder.title": "Домашняя папка"
 }

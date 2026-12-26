@@ -1,10 +1,10 @@
 export * as ConfigVariable from "./variable.js"
 
-import os from "os"
 import path from "path"
 import { Effect } from "effect"
 import { type ParseError, parse } from "jsonc-parser"
 import { FSUtil } from "@opencode/util/fs-util"
+import { Global } from "@opencode/util/global"
 
 type ParseSource =
   | {
@@ -24,16 +24,11 @@ type SubstituteInput = ParseSource & {
   references?: Set<string>
 }
 
-const envValue = (env: Record<string, string | undefined> | undefined, name: string, escape: boolean) => {
-  const value = (env?.[name] ?? process.env[name]) || ""
-  return escape ? JSON.stringify(value).slice(1, -1) : value
-}
-
-// A {file:path} token may build its path from {env:VAR}, e.g. {file:{env:DIR}/secret.txt}.
-const FILE_TOKEN = String.raw`\{file:((?:\{env:[^}]+\}|[^}])+)\}`
-
 const replaceEnv = (text: string, env: Record<string, string | undefined> | undefined, escape: boolean) =>
-  text.replace(/\{env:([^}]+)\}/g, (_, name: string) => envValue(env, name, escape))
+  text.replace(/\{env:([^}]+)\}/g, (_, name: string) => {
+    const value = (env?.[name] ?? process.env[name]) || ""
+    return escape ? JSON.stringify(value).slice(1, -1) : value
+  })
 
 /** Apply {env:VAR} substitutions to JSON/JSONC config text, escaping only when raw values break JSON. */
 export function substituteEnv(text: string, env?: Record<string, string | undefined>): string {
@@ -48,45 +43,49 @@ export function substituteEnv(text: string, env?: Record<string, string | undefi
 /** Apply {env:VAR} and {file:path} substitutions to config text. */
 export const substitute = Effect.fn("ConfigVariable.substitute")(function* (input: SubstituteInput) {
   if (!input.text.includes("{file:")) return substituteEnv(input.text, input.env)
-  // Resolve {file:path} tokens from the original text once, so substituted env values are never read as file
-  // references and the escaping fallback below does not read every file again.
-  const files = yield* resolveFiles(input)
-  const render = (escape: boolean) =>
-    input.text.replace(
-      new RegExp(`${FILE_TOKEN}|\\{env:([^}]+)\\}`, "g"),
-      (token, file: string | undefined, name: string | undefined, index: number) => {
-        if (file !== undefined) return files.get(index) ?? token
-        return envValue(input.env, name!, escape)
-      },
-    )
+  // Build both env variants in one pass so substituted values cannot introduce new tokens.
   // Escape only when raw values break the JSON (e.g. Windows paths), so configs that parse today keep their meaning.
-  const raw = render(false)
+  const result = yield* substituteTokens(input)
   const errors: ParseError[] = []
-  if (input.text.includes("{env:")) parse(raw, errors, { allowTrailingComma: true })
-  if (!errors.length) return raw
-  return render(true)
+  if (input.text.includes("{env:")) parse(result.raw, errors, { allowTrailingComma: true })
+  if (!errors.length) return result.raw
+  return result.escaped
 })
 
-/** Read every {file:path} token outside a line comment, keyed by its offset in the text. */
-const resolveFiles = Effect.fnUntraced(function* (input: SubstituteInput) {
+const substituteTokens = Effect.fnUntraced(function* (input: SubstituteInput) {
   const fs = yield* FSUtil.Service
   const configDir = input.type === "path" ? path.dirname(input.path) : input.dir
   const configSource = input.type === "path" ? input.path : input.source
-  const text = input.text
-  const files = new Map<number, string>()
+  let raw = ""
+  let escaped = ""
+  let cursor = 0
 
-  for (const match of text.matchAll(new RegExp(FILE_TOKEN, "g"))) {
+  for (const match of input.text.matchAll(/\{file:((?:\{env:[^}]+\}|[^}])+)\}|\{env:([^}]+)\}/g)) {
     const token = match[0]
     const index = match.index
+    const preceding = input.text.slice(cursor, index)
+    raw += preceding
+    escaped += preceding
 
-    const lineStart = text.lastIndexOf("\n", index - 1) + 1
-    const prefix = text.slice(lineStart, index).trimStart()
-    if (prefix.startsWith("//")) continue
+    if (match[2] !== undefined) {
+      const value = (input.env?.[match[2]] ?? process.env[match[2]]) || ""
+      raw += value
+      escaped += JSON.stringify(value).slice(1, -1)
+      cursor = index + token.length
+      continue
+    }
 
-    // Expand {env:VAR} only inside the path, never in the values it produces elsewhere.
+    const lineStart = input.text.lastIndexOf("\n", index - 1) + 1
+    const prefix = input.text.slice(lineStart, index).trimStart()
+    if (prefix.startsWith("//")) {
+      raw += token
+      escaped += token
+      cursor = index + token.length
+      continue
+    }
+
     const filePath = replaceEnv(match[1], input.env, false)
-    const expandedPath = filePath.startsWith("~/") ? path.join(os.homedir(), filePath.slice(2)) : filePath
-    const resolvedPath = path.resolve(configDir, expandedPath)
+    const resolvedPath = path.resolve(configDir, FSUtil.expandHome(filePath, Global.Path.home))
     input.references?.add(resolvedPath)
     // Like a missing {env:VAR}, a missing or unreadable file substitutes empty so one stale secret
     // reference cannot take down every Location that loads this config.
@@ -101,8 +100,12 @@ const resolveFiles = Effect.fnUntraced(function* (input: SubstituteInput) {
       ),
     )
 
-    files.set(index, JSON.stringify(fileContent.trim()).slice(1, -1))
+    const content = JSON.stringify(fileContent.trim()).slice(1, -1)
+    raw += content
+    escaped += content
+    cursor = index + token.length
   }
 
-  return files
+  const remaining = input.text.slice(cursor)
+  return { raw: raw + remaining, escaped: escaped + remaining }
 })

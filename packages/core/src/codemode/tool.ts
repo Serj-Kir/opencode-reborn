@@ -163,13 +163,16 @@ export type Mode = {
 
 export const plain: Mode = { full: false, agents: false }
 
-/** The program `code` runs, its input blocks taken out and the rest compiled, or why it can't start. */
-export function prepare(
-  code: string,
-):
+type Prepared =
   | { readonly ok: true; readonly script: CodeMode.Script; readonly inputs: Record<string, string> | undefined }
-  | { readonly ok: false; readonly error: CodeMode.Diagnostic } {
-  const blocks = CodeModeInputBlocks.parse(code)
+  | { readonly ok: false; readonly error: CodeMode.Diagnostic }
+
+/** The program `code` runs, its input blocks taken out and the rest compiled, or why it can't start. */
+export function prepare(code: string): Prepared {
+  return prepareSource(CodeModeInputBlocks.parse(code))
+}
+
+function prepareSource(blocks: CodeModeInputBlocks.Parsed): Prepared {
   if (!blocks.ok) return blocks
   const compiled = CodeMode.compile(blocks.code)
   if (!compiled.ok) return { ok: false, error: CodeModeInputBlocks.explain(blocks, compiled.error) }
@@ -213,6 +216,18 @@ const runExtensions = (mode: Mode) => [
 ]
 const extensions = runExtensions({ full: true, agents: true })
 
+// CodeMode.warmup memoizes one process-wide promise on a scratch interpreter, so concurrent callers share it;
+// `warmed` skips the Effect/Promise wrapper once that first run finishes.
+let warmed = false
+const warmup = CodeMode.warmup.pipe(
+  Effect.ignoreCause,
+  Effect.andThen(
+    Effect.sync(() => {
+      warmed = true
+    }),
+  ),
+)
+
 const executionServices = (
   context: ToolContext,
   permission: Permission.Interface,
@@ -224,7 +239,10 @@ const executionServices = (
 ) =>
   Effect.map(Effect.abortSignal, (signal) =>
     Context.add(
-      Context.merge((mode.full && services) || Context.empty(), api ?? Context.empty()),
+      Context.merge(
+        (mode.full && services) || Context.empty(),
+        api ?? Context.make(CodeModeApi.Service, CodeModeApi.unavailable),
+      ),
       CodeModeAgents.Service,
       (mode.agents && agents) || CodeModeAgents.unavailable,
     ).pipe(
@@ -978,8 +996,9 @@ export const create = (options: {
           ? yield* read({ store: store.value, runID, context, cancel: cancelSaved })
           : Option.some(known)
       if (Option.isNone(saved)) return yield* lost(runID)
-      // The read above yields, so another wait for this run may have resumed it first. Join that run instead of
-      // launching a second copy of the script.
+      if (!warmed) yield* warmup
+      // The read and warmup above yield, so another wait for this run may have resumed it first. Join that run instead
+      // of launching a second copy of the script.
       const resumed = runs.get(runID)
       if (resumed?.status === "live" && resumed.sessionID === context.sessionID)
         return yield* join(runID, resumed, data)
@@ -1033,9 +1052,10 @@ export const create = (options: {
         // Inside a Code Mode job the run is the job, so a handoff's snapshot is found again by its ID. Another
         // blocking job (a subagent, say) still gets a fresh run ID.
         const runID = (yield* CodeModeJobRun.RunID) ?? `cmr_${Identifier.ascending()}`
+        const blocks = CodeModeInputBlocks.parse(code)
+        if (!blocks.ok) return { runID, failed: formatResult({ ok: false, error: blocks.error, toolCalls: [] }, []) }
         if (options.mode.full && options.mode.repl === true && options.repl !== undefined) {
-          const blocks = CodeModeInputBlocks.parse(code)
-          if (!blocks.ok) return { runID, failed: formatResult({ ok: false, error: blocks.error, toolCalls: [] }, []) }
+          if (!warmed) yield* warmup
           yield* launch(
             runID,
             context,
@@ -1056,8 +1076,9 @@ export const create = (options: {
           )
           return { runID }
         }
-        const program = prepare(code)
+        const program = prepareSource(blocks)
         if (!program.ok) return { runID, failed: formatResult({ ok: false, error: program.error, toolCalls: [] }, []) }
+        if (!warmed) yield* warmup
         yield* launch(
           runID,
           context,
@@ -1323,6 +1344,7 @@ export const check = (
       extensions: runExtensions(input.mode),
     })
     .pipe(
+      (program) => (warmed ? program : Effect.andThen(warmup, program)),
       Effect.provideService(Run, {
         executeTool: (name, tool, input) => executeTool(name, tool, input).pipe(Effect.map(resultValue)),
         durable: phases,
@@ -1561,7 +1583,7 @@ function ranCalls(calls: ReadonlyArray<ExecuteCall>) {
   if (ran.length === 0) return []
   return [
     "",
-    "Tool calls that already ran; a failed script doesn't undo them:",
+    "The following tool calls already ran before the script failed:",
     ...(ran.length > RAN_CALLS_SHOWN ? [`- … ${ran.length - RAN_CALLS_SHOWN} earlier calls`] : []),
     ...ran
       .slice(-RAN_CALLS_SHOWN)

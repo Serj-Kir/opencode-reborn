@@ -275,15 +275,35 @@ export const createLocalCapture = Effect.fnUntraced(function* (storagePath: stri
   return {
     ...store,
     write: (chunk: Uint8Array) =>
-      Effect.sync(() => {
-        if (outputError !== undefined) return
-        const keep = chunk.length > limit - size ? chunk.subarray(0, limit - size) : chunk
-        if (keep.length > 0) {
-          stream.write(keep)
-          scan(keep)
+      Effect.callback<void>((resume) => {
+        if (outputError !== undefined) {
+          resume(Effect.void)
+          return
         }
+        const keep = chunk.length > limit - size ? chunk.subarray(0, limit - size) : chunk
         if (keep.length < chunk.length)
           outputError = `output file reached its ${limit} byte limit; the rest of the output was not saved`
+        const ready = keep.length === 0 || stream.write(keep)
+        if (keep.length > 0) scan(keep)
+        if (ready || stream.destroyed || outputError !== undefined) {
+          resume(Effect.void)
+          return
+        }
+        // Wait for the file to drain so a slow destination stops the producer instead of buffering in memory.
+        const done = () => {
+          stream.off("drain", done)
+          stream.off("error", done)
+          stream.off("close", done)
+          resume(Effect.void)
+        }
+        stream.once("drain", done)
+        stream.once("error", done)
+        stream.once("close", done)
+        return Effect.sync(() => {
+          stream.off("drain", done)
+          stream.off("error", done)
+          stream.off("close", done)
+        })
       }),
     dispose: () => closeStream(stream),
   }

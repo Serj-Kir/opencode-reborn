@@ -2,18 +2,15 @@ import { expect, test } from "bun:test"
 import { DateTime, Option, Schema } from "effect"
 import { DateTimeUtcFromMillis } from "../src/schema.js"
 
-const decode = Schema.decodeUnknownOption(DateTimeUtcFromMillis)
+test("DateTimeUtcFromMillis rejects timestamps outside the DateTime range", () => {
+  const decode = Schema.decodeUnknownOption(DateTimeUtcFromMillis)
 
-test("DateTimeUtcFromMillis decodes the full representable range", () => {
-  expect(Option.map(decode(0), DateTime.toEpochMillis)).toEqual(Option.some(0))
-  expect(Option.map(decode(8_640_000_000_000_000), DateTime.toEpochMillis)).toEqual(Option.some(8_640_000_000_000_000))
-  expect(Option.map(decode(-8_640_000_000_000_000), DateTime.toEpochMillis)).toEqual(
-    Option.some(-8_640_000_000_000_000),
-  )
-})
+  for (const value of [0, Date.now(), 8_640_000_000_000_000, -8_640_000_000_000_000]) {
+    const result = decode(value)
+    expect(Option.isSome(result)).toBe(true)
+    if (Option.isSome(result)) expect(DateTime.toEpochMillis(result.value)).toBe(value)
+  }
 
-test("DateTimeUtcFromMillis rejects out-of-range millis as a schema issue", () => {
-  expect(decode(8_640_000_000_000_001)).toEqual(Option.none())
-  expect(decode(1e16)).toEqual(Option.none())
-  expect(decode(-1e16)).toEqual(Option.none())
+  for (const value of [8_640_000_000_000_001, 1e16, -1e16, Infinity, -Infinity, NaN, "not-a-number"])
+    expect(Option.isNone(decode(value))).toBe(true)
 })
