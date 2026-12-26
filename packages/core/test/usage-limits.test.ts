@@ -91,6 +91,7 @@ const withLimits = <A, E>(
                 key: unused,
                 external: unused,
                 activate: unused,
+                rotate: unused,
                 remove: unused,
                 status: unused,
               },

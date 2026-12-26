@@ -32,6 +32,7 @@ export type Outcome = Data.TaggedEnum<{
   RequireSignature: {}
   OutputLimit: { readonly needsContinuation: boolean }
   EmptyResponse: {}
+  Failover: {}
 }>
 export const Outcome = Data.taggedEnum<Outcome>()
 
@@ -62,8 +63,10 @@ interface Input {
   readonly lastStep?: boolean
   /** The runner owns compaction policy; the attempt invokes it only before durable output. */
   readonly recoverOverflow: Effect.Effect<boolean>
-  /** Tightens learned media bounds after a media-limit or payload-too-large rejection before durable output. */
+  /** Tries reducing request media after a provider rejection before durable output. */
   readonly recoverMedia?: (failure: AIError, request: LLMRequest) => Effect.Effect<boolean>
+  /** Switches the provider to another connected account after an account refusal before durable output. */
+  readonly recoverCredential?: (failure: AIError, error: SessionError.Error) => Effect.Effect<boolean>
   /** Records that the route rejects empty thinking signatures, so the retry drops unsigned thinking. */
   readonly recoverSignature: Effect.Effect<boolean>
 }
@@ -243,7 +246,11 @@ export const make = Effect.gen(function* () {
         if (
           !recorded.outputStarted &&
           streamFailure instanceof AIError &&
-          (streamFailure.reason._tag === "MediaLimit" || streamFailure.reason._tag === "PayloadTooLarge") &&
+          (streamFailure.reason._tag === "MediaLimit" ||
+            streamFailure.reason._tag === "PayloadTooLarge" ||
+            (streamFailure.reason._tag === "InvalidRequest" &&
+              streamFailure.status === 400 &&
+              streamFailure.message === "Upstream request failed: [400] Invalid image or video input")) &&
           input.recoverMedia !== undefined &&
           (yield* restore(input.recoverMedia(streamFailure, input.prepared.request)))
         ) {
@@ -321,6 +328,22 @@ export const make = Effect.gen(function* () {
             : { "gen_ai.usage.cache_creation.input_tokens": tokens.cacheWriteInputTokens }),
           ...(llmFailure === undefined ? {} : { "error.type": legacyNames(llmFailure.reason).tag }),
         })
+        if (
+          !recorded.outputStarted &&
+          llmFailure !== undefined &&
+          llmError !== undefined &&
+          tools.interactions.length === 0 &&
+          input.recoverCredential !== undefined &&
+          (yield* restore(input.recoverCredential(llmFailure, llmError)))
+        ) {
+          yield* Effect.logWarning("provider account failed; retrying on another connected account", {
+            sessionID: input.sessionID,
+            model: input.model.ref,
+            reason: llmFailure.reason._tag,
+          })
+          yield* publisher.startAssistant()
+          return Outcome.Failover()
+        }
         if (
           input.recoverContinuation &&
           llmFailure?.reason._tag === "Network" &&

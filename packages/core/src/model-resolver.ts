@@ -579,6 +579,28 @@ export const resolveModel = (
 
 export const hasPackage = (model: Info) => Boolean(model.package)
 
+/**
+ * Resolves the integration's active connection, moving to another stored account when the active one is invalidated
+ * or its OAuth refresh is refused. Only the account selection changes; the caller sees the working credential.
+ */
+const resolveActiveConnection = Effect.fnUntraced(function* (
+  integrations: Integration.Interface,
+  integrationID: Integration.ID,
+) {
+  const tried: Credential.ID[] = []
+  while (true) {
+    const connection = yield* integrations.connection.active(integrationID)
+    if (!connection) return { connection: undefined, credential: undefined }
+    const resolved = yield* Effect.result(integrations.connection.resolve(connection))
+    if (resolved._tag === "Success") return { connection, credential: resolved.success }
+    if (connection.type !== "credential") return yield* Effect.fail(resolved.failure)
+    tried.push(connection.id)
+    const next = yield* integrations.connection.rotate({ credentialID: connection.id, exclude: tried })
+    if (next) continue
+    return yield* Effect.fail(resolved.failure)
+  }
+})
+
 /** Resolves catalog selections into runtime models for the current Location. */
 export const layer = Layer.effect(
   Service,
@@ -601,11 +623,15 @@ export const layer = Layer.effect(
       // Only an identity the provider names explicitly is used; one it doesn't define fails rather than falling back.
       const named = provider?.experimental?.identity
       const token = named === undefined ? undefined : yield* authorized(identities.token(named))
-      const connection =
+      const resolvedConnection =
         token === undefined
-          ? yield* integrations.connection.active(provider?.integrationID ?? Integration.ID.make(selected.providerID))
+          ? yield* resolveActiveConnection(
+              integrations,
+              provider?.integrationID ?? Integration.ID.make(selected.providerID),
+            )
           : undefined
-      const credential = connection ? yield* integrations.connection.resolve(connection) : undefined
+      const connection = resolvedConnection?.connection
+      const credential = resolvedConnection?.credential
       const selectedVariant = yield* withVariant(selected, variant)
       const headers = yield* authorized(identities.headers(selectedVariant.headers))
       const defaults = inheritedSettings(provider, selectedVariant.package)

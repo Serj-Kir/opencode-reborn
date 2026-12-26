@@ -112,6 +112,7 @@ const mockIntegration = (
       key: unused,
       external: unused,
       activate: unused,
+      rotate: unused,
       remove: unused,
       status: unused,
     },

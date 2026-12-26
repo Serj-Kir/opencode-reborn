@@ -231,6 +231,14 @@ export interface Interface extends State.Transformable<Editor> {
     }) => Effect.Effect<void, AuthorizationError>
     /** Selects a stored credential as the active integration connection. */
     readonly activate: (credentialID: Credential.ID) => Effect.Effect<void>
+    /**
+     * Switches from a credential that failed at runtime to the next usable stored credential of its integration,
+     * skipping credentials already tried. Returns the selected credential, or undefined when none is left.
+     */
+    readonly rotate: (input: {
+      readonly credentialID: Credential.ID
+      readonly exclude?: ReadonlyArray<Credential.ID>
+    }) => Effect.Effect<Credential.Info | undefined>
     /** Removes a stored credential connection. */
     readonly remove: (credentialID: Credential.ID) => Effect.Effect<void>
     /** Reports or clears a runtime problem with a connection; `get` and `list` project it onto the connection. */
@@ -428,6 +436,21 @@ const layer = Layer.effect(
       return { own, shared }
     })
 
+    // A saved credential whose method this integration does not register (a legacy import can
+    // strand one there) is not a connection: listing or activating it would send its token
+    // through a method the integration cannot consume. It stays in the store, removable by ID.
+    const usable = (entry: Entry | undefined, item: Credential.Info) => {
+      if (!entry) return true
+      const value = item.value
+      if (value.type === "oauth")
+        return entry.methods.some(
+          (method) =>
+            method.type === "oauth" &&
+            (method.id === value.methodID || value.methodID === MethodID.make("oauth")),
+        )
+      return true
+    }
+
     // A shared sign-in's credentials come first: whoever uses it signs in through it.
     const resolveConnections = (
       entry: Entry | undefined,
@@ -456,7 +479,8 @@ const layer = Layer.effect(
         })
         for (let i = items.length - 1; i >= 0; i--) connections.push(items[i])
       }
-      for (let i = saved.length - 1; i >= 0; i--) connections.push(credential(saved[i]))
+      const own = saved.filter((item) => usable(entry, item))
+      for (let i = own.length - 1; i >= 0; i--) connections.push(credential(own[i]!))
       if (!entry) return connections
       for (const method of entry.methods) {
         if (method.type !== "env") continue
@@ -835,6 +859,8 @@ const layer = Layer.effect(
           const credential = yield* credentials.get(connection.id)
           if (!credential) return undefined
           if (credential.value.type !== "oauth") return credential.value
+          if (Credential.isInvalidated(credential.value))
+            return yield* new AuthorizationError({ cause: new Error("The sign-in expired") })
           const refresh = implementationFor(credential.integrationID, credential.value.methodID)?.refresh
           if (!refresh || !Credential.expiring(credential.value, yield* Clock.currentTimeMillis))
             return credential.value
@@ -880,6 +906,32 @@ const layer = Layer.effect(
           })
         }),
         activate: Effect.fn("Integration.connection.activate")((credentialID) => credentials.activate(credentialID)),
+        rotate: Effect.fn("Integration.connection.rotate")(function* (input) {
+          const current = yield* credentials.get(input.credentialID)
+          if (!current) return undefined
+          const integrationID = current.integrationID
+          const entry = state.get().integrations.get(integrationID)
+          const excluded = new Set<Credential.ID>([input.credentialID, ...(input.exclude ?? [])])
+          const saved = yield* credentials.list(integrationID)
+          const next = saved.toReversed().find(
+            (credential) =>
+              !excluded.has(credential.id) &&
+              !Credential.isInvalidated(credential.value) &&
+              usable(entry, credential) &&
+              (credential.value.type !== "oauth" ||
+                credential.value.access !== "" ||
+                credential.value.refresh !== "") &&
+              (credential.value.type !== "key" || credential.value.key.trim() !== ""),
+          )
+          if (!next) return undefined
+          yield* credentials.activate(next.id)
+          yield* Effect.logWarning("credential rotated after failure", {
+            integrationID,
+            from: input.credentialID,
+            to: next.id,
+          })
+          return next
+        }),
         remove: Effect.fn("Integration.connection.remove")(function* (credentialID) {
           const credential = yield* credentials.get(credentialID)
           const value = credential?.value

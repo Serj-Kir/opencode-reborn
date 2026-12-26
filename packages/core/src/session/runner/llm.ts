@@ -1,6 +1,6 @@
 export * as SessionRunnerLLM from "./llm.js"
 
-import { Message } from "@opencode/ai/effect"
+import { AIError, Message } from "@opencode/ai/effect"
 import { and, desc, eq, inArray, sql } from "drizzle-orm"
 import { Cause, Effect, Exit, FiberMap, Layer } from "effect"
 import { Database } from "../../database/database.js"
@@ -8,7 +8,9 @@ import { Bus } from "../../bus.js"
 import { CodeModeAgents } from "../../codemode/agents.js"
 import { ServerHandoff } from "../../codemode/handoff-signal.js"
 import { Environment } from "../../environment/index.js"
+import { Credential } from "../../credential.js"
 import { Flag } from "../../flag.js"
+import { Integration } from "../../integration.js"
 import { LocationLifecycle } from "../../location-lifecycle.js"
 import { Environments } from "../../environments.js"
 import { SessionCwd } from "../cwd.js"
@@ -24,6 +26,7 @@ import { SessionHistory } from "../history.js"
 import { SessionModelRequest } from "../model-request.js"
 import { SessionModelTransport } from "../model-transport.js"
 import { SessionMessage } from "../message.js"
+import { SessionError } from "@opencode/schema/session-error"
 import { SessionSchema } from "../schema.js"
 import { SessionStore } from "../store.js"
 import { SessionMessageTable } from "../sql.js"
@@ -44,6 +47,26 @@ import { Plugin } from "../../plugin.js"
 import { PluginHooks } from "../../plugin/hooks.js"
 
 const MAX_MEDIA_RECOVERIES = 4
+
+// Failures that can belong to the connected account rather than the request or provider service.
+const CREDENTIAL_ERROR_TYPES = new Set([
+  "provider.auth",
+  "provider.rate-limit",
+  "provider.quota",
+  "provider.chatgpt-limit",
+  "provider.chatgpt-workspace-limit",
+  "provider.free-limit",
+  "provider.go-limit",
+  "provider.go-access",
+  "provider.budget-limit",
+  "provider.model-budget-limit",
+])
+
+const credentialFailure = (failure: AIError, error: SessionError.Error) =>
+  CREDENTIAL_ERROR_TYPES.has(error.type) ||
+  failure.reason._tag === "Authentication" ||
+  failure.reason._tag === "RateLimit" ||
+  failure.reason._tag === "QuotaExceeded"
 
 const MAX_STEPS_PROMPT =
   "This is your last step: tools won't run. Reply with what you did, what's left, and what to do next."
@@ -82,6 +105,7 @@ const layer = Layer.effect(
     const repl = yield* CodeModeRepl.Service
     const mediaLimits = yield* MediaLimit.Service
     const signatures = yield* ThinkingSignature.Service
+    const integrations = yield* Integration.Service
     // Title generation starts once input is visible and must not delay model execution.
     const titles = yield* FiberMap.make<SessionSchema.ID, void, never>()
 
@@ -322,6 +346,7 @@ const layer = Layer.effect(
       let recoverContinuation = true
       let retryAttempt: number | undefined
       let compactedSinceStep = false
+      const triedCredentials = new Set<Credential.ID>()
       while (true) {
         // Reuse boundary preparation once; retries refresh context without delivering more input.
         const checked =
@@ -463,6 +488,17 @@ const layer = Layer.effect(
               signatures.reject(loaded.model)
               return true
             }),
+            recoverCredential: (failure, error) =>
+              Effect.gen(function* () {
+                const credentialID = loaded.model.credentialID
+                if (credentialID === undefined || !credentialFailure(failure, error)) return false
+                triedCredentials.add(credentialID)
+                const next = yield* integrations.connection.rotate({
+                  credentialID,
+                  exclude: Array.from(triedCredentials),
+                })
+                return next !== undefined
+              }),
           })
           .pipe(Effect.provideService(Environment.CurrentWorkingDirectory, activeCwd))
         retryAttempt = undefined
@@ -561,6 +597,7 @@ const layer = Layer.effect(
           RecoverFull: Effect.fnUntraced(function* () {
             recoverContinuation = false
           }),
+          Failover: Effect.fnUntraced(function* () {}),
         })
         if (completed !== undefined) return completed
       }
@@ -649,6 +686,7 @@ export const node = makeLocationNode({
     SessionTitle.node,
     MediaLimit.node,
     ThinkingSignature.node,
+    Integration.node,
     Snapshot.node,
     PersistentPty.node,
     ServerHandoff.node,
