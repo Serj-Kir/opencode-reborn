@@ -2,6 +2,21 @@
 
 Release notes for OpenCode V2, newest first.
 
+## v2.7.0-fork.9 — 2026-12-26
+
+Fork release syncing 433 upstream commits, adding automatic provider account failover, and restoring fork fixes after upstream refactors.
+
+### Highlights
+
+- **Automatic Account Failover**: when a connected provider account fails with an auth, quota, rate-limit, or account error, OpenCode switches to the next connected account and retries immediately. Invalidated or refused-refresh accounts also rotate before requests are sent.
+- **Upstream Sync**: merged 433 upstream commits across the server, desktop, TUI, AI providers, and tooling while preserving native tools by default, batched shell `commands`, the fork update channel, and the post-update "What's new" window.
+- **Restored Fork Fixes**: updated the CPU-bound Code Mode REPL preemption patch for psychoscript 0.21.0, and kept undeclared tool arguments, union container repair, and stray-credential filtering working after upstream refactors.
+
+### Maintenance
+
+- Publish rebuilt Linux x64, Windows x64, and Windows x64 baseline headless builds with embedded release highlights.
+- Update package versions to `2.7.0-fork.9` and refresh README install links.
+
 ## v2.7.0-fork.8 — 2026-12-22
 
 Fork release syncing 278 upstream commits, embedding release highlights, and carrying 100 extra upstream fixes.
