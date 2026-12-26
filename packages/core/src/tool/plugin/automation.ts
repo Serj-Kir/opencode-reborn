@@ -111,12 +111,15 @@ export const Plugin = {
           input: UpdateInput,
           output: View,
           options: { namespace: "automation", codemode: true },
-          execute: ({ id, ...changes }, context) =>
-            owned(id, context.sessionID).pipe(
-              // Decoding drops unknown keys, so a call like `{ id, prompt }` would otherwise save nothing and report success.
+          execute: ({ id, ...changes }, context) => {
+            // Direct tool calls preserve undeclared arguments, so inspect only fields the update declares.
+            const updates = Object.fromEntries(
+              Object.entries(changes).filter(([key]) => Object.hasOwn(Automation.Update.fields, key)),
+            )
+            return owned(id, context.sessionID).pipe(
               Effect.andThen(
-                Object.values(changes).some((value) => value !== undefined)
-                  ? automations.update({ id, ...changes }, Permission.invocation(context))
+                Object.values(updates).some((value) => value !== undefined)
+                  ? automations.update({ id, ...updates }, Permission.invocation(context))
                   : Effect.fail(
                       new Automation.InvalidError({
                         reason: `No changes given. Pass at least one of ${Object.keys(Automation.Update.fields).join(", ")}; a prompt goes under action, like { type: "prompt", prompt }.`,
@@ -125,7 +128,8 @@ export const Plugin = {
               ),
               Effect.map(changed("Updated")),
               Effect.mapError(failure),
-            ),
+            )
+          },
         })
         editor.add({
           name: "list",

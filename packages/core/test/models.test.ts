@@ -390,11 +390,11 @@ describe("ModelsDev Service", () => {
       expect(acmeModel("acme-fallback")?.settings).toBeUndefined()
 
       const azureModel = (id: string) => azure?.models.find((model) => model.id === id)
-      expect(azure?.info.package).toBe("@opencode/ai/providers/azure/chat")
+      expect(azure?.info.package).toBe("@opencode/ai/providers/azure/responses")
       expect(azure?.info.settings).toBeUndefined()
-      expect(azureModel("gpt-5")?.package).toBe("@opencode/ai/providers/azure/responses")
+      expect(azureModel("gpt-5")?.package).toBeUndefined()
       expect(azureModel("gpt-5")?.settings).toBeUndefined()
-      expect(azureModel("custom-chat")?.package).toBeUndefined()
+      expect(azureModel("custom-chat")?.package).toBe("@opencode/ai/providers/azure/chat")
       expect(azureModel("custom-chat")?.settings).toBeUndefined()
       expect(azureModel("other-chat")?.package).toBe("@opencode/ai/providers/azure/chat")
       expect(azureModel("claude")?.settings).toEqual({

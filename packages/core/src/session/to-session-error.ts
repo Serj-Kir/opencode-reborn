@@ -10,7 +10,7 @@ import { Machine } from "../machine/index.js"
 import { Machines } from "../machine/machines.js"
 import { Permission } from "../permission.js"
 import { Integration } from "../integration.js"
-import { AgentNotFoundError, StepFailedError } from "./error.js"
+import { AgentNotFoundError, NotFoundError, StepFailedError } from "./error.js"
 import { ModelResolver } from "../model-resolver.js"
 import { ModelRetry } from "../model-retry.js"
 import { Workspace } from "../workspace.js"
@@ -96,11 +96,13 @@ export function toSessionError(cause: unknown): SessionError.Error {
     // A wrapper that already carries the cause's message, e.g. after a note, speaks for it.
     if (machine !== undefined)
       return { type: "tool.execution", message: cause.message.includes(machine) ? cause.message : machine }
+    // A session lookup failure keeps the tool's wrapper message and type, as it did when the
+    // error's message came only from the tool wrapping it.
+    if (cause.error instanceof NotFoundError) return { type: "tool.execution", message: cause.message }
     // The canonical error is the sole model-visible representation, so a cause
     // with no message must not erase the tool's curated failure message.
     const unwrapped = toSessionError(cause.error)
-    if (unwrapped.message === "") return { ...unwrapped, type: "tool.execution", message: cause.message }
-    return cause.message.includes(unwrapped.message) ? { ...unwrapped, message: cause.message } : unwrapped
+    return unwrapped.message === "" ? { ...unwrapped, type: "tool.execution", message: cause.message } : unwrapped
   }
   if (cause instanceof StepFailedError) return cause.error
   if (cause instanceof ModelResolver.UnsupportedCompactionError)

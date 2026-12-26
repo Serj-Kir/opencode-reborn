@@ -1,7 +1,20 @@
+diff --git a/dist/async.d.ts b/dist/async.d.ts
+index 06e09f9..485f437 100644
+--- a/dist/async.d.ts
++++ b/dist/async.d.ts
+@@ -68,6 +68,7 @@ export declare class VmScheduler {
+     compact(): void;
+     park(frames: Array<Frame>, promise: PromiseObj, node: AstNode | undefined, result: Value): void;
+     hasJobsFor(tag: number): boolean;
++    hasJobForOtherTag(tag: number): boolean;
+     report(error: Value): void;
+     diagnosticsFor(tag: number): Array<Diagnostic>;
+     cancelTag(tag: number): void;
 diff --git a/dist/async.js b/dist/async.js
+index 71180f7..6f88c9a 100644
 --- a/dist/async.js
 +++ b/dist/async.js
-@@ -189,6 +189,14 @@
+@@ -191,6 +191,14 @@ export class VmScheduler {
          }
          return false;
      }
@@ -13,42 +26,31 @@ diff --git a/dist/async.js b/dist/async.js
 +        }
 +        return false;
 +    }
-     diagnosticsFor(tag) {
-         const matched = [];
-         for (const [promise, diagnostic] of this.unhandled) {
-@@ -248,6 +256,13 @@
-         if (job.kind === "cell") {
-             vm.depth = 1;
+     report(error) {
+         const diagnostic = normalizeError(new Throw(error));
+         this.reported.push(this.vm.activeTag === undefined ? { diagnostic } : { diagnostic, tag: this.vm.activeTag });
+@@ -277,6 +285,13 @@ export class VmScheduler {
              vm.frames.push(job.frame);
-+            return;
-+        }
+             return;
+         }
 +        if (job.kind === "stack") {
 +            for (const frame of job.frames)
 +                vm.frames.push(frame);
 +            vm.depth = job.depth;
 +            vm.redo = job.redo;
-             return;
-         }
-         if (job.kind === "thenable-get") {
-diff --git a/dist/async.d.ts b/dist/async.d.ts
---- a/dist/async.d.ts
-+++ b/dist/async.d.ts
-@@ -63,6 +63,7 @@
-     compact(): void;
-     park(frames: Array<Frame>, promise: PromiseObj, node: AstNode | undefined, result: Value): void;
-     hasJobsFor(tag: number): boolean;
-+    hasJobForOtherTag(tag: number): boolean;
-     diagnosticsFor(tag: number): Array<Diagnostic>;
-     cancelTag(tag: number): void;
-     stuckAwait(): AstNode | undefined;
++            return;
++        }
+         if (job.kind === "abort") {
+             const resolving = this.resolving(this.newPromise());
+             this.enterSettlingCall(undefined, vm.ctx.prelude.fn("dispatchAbort"), undefined, [new Arr(vm.ctx.builtins.Array, [...job.signals])], Mode.SETTLE, resolving, undefined, undefined);
 diff --git a/dist/scheduler.d.ts b/dist/scheduler.d.ts
+index 4e7e67d..3b8a58a 100644
 --- a/dist/scheduler.d.ts
 +++ b/dist/scheduler.d.ts
-@@ -87,6 +87,17 @@
- } | {
+@@ -91,6 +91,17 @@ export type Job = ({
      readonly kind: "cell";
      readonly frame: Frame;
-+    readonly tag: number;
+     readonly tag: number;
 +} | {
 +    readonly kind: "stack";
 +    readonly frames: ReadonlyArray<Frame>;
@@ -59,13 +61,32 @@ diff --git a/dist/scheduler.d.ts b/dist/scheduler.d.ts
 +        readonly values: ReadonlyArray<Value>;
 +        next: number;
 +    } | undefined;
-     readonly tag: number;
++    readonly tag: number;
  }) & {
      tag?: number;
+ };
+diff --git a/dist/vm.d.ts b/dist/vm.d.ts
+index f278511..bd23563 100644
+--- a/dist/vm.d.ts
++++ b/dist/vm.d.ts
+@@ -189,6 +189,12 @@ export declare class Vm {
+      * other; the outcome; the next job; one inbox completion; wait for running calls; stuck.
+      */
+     run(drainJobs?: boolean): Stop;
++    /**
++     * Parks the active cell's frames when another session cell has a queued job, so a CPU-bound cell yields the VM to
++     * its siblings at the next slice instead of holding the stack until it blocks, ends, or is cancelled. The parked
++     * stack becomes a job of its own in the round-robin queue and runs again in a later slice.
++     */
++    private parkActiveCell;
+     private resumeBlocked;
+     /** Registers a non-aborted timeout signal so the driver wakes when its deadline arrives. */
+     watchSignal(signal: AbortSignalObj): void;
 diff --git a/dist/vm.js b/dist/vm.js
+index ad29c16..f4e61f4 100644
 --- a/dist/vm.js
 +++ b/dist/vm.js
-@@ -379,6 +379,7 @@
+@@ -402,6 +402,7 @@ export class Vm {
              if (this.sliced) {
                  this.sliced = false;
                  this.sliceStart = -1;
@@ -73,11 +94,10 @@ diff --git a/dist/vm.js b/dist/vm.js
                  return { kind: "slice" };
              }
              const input = hosts.input;
-@@ -454,6 +455,27 @@
-                 return { kind: "host", calls: [] };
+@@ -478,6 +479,27 @@ export class Vm {
              return { kind: "stuck", node: sched.stuckAwait() };
          }
-+    }
+     }
 +    /**
 +     * Parks the active cell's frames when another session cell has a queued job, so a CPU-bound cell yields the VM to
 +     * its siblings at the next slice instead of holding the stack until it blocks, ends, or is cancelled. The parked
@@ -98,22 +118,7 @@ diff --git a/dist/vm.js b/dist/vm.js
 +        this.redo = undefined;
 +        this.setActiveTag(undefined);
 +        this.scheduler.enqueue({ kind: "stack", frames, depth, redo, tag });
-     }
++    }
      // Continues the job stopped at a blocking call with the call's result, or throws its failure at the call.
      resumeBlocked(input) {
-diff --git a/dist/vm.d.ts b/dist/vm.d.ts
---- a/dist/vm.d.ts
-+++ b/dist/vm.d.ts
-@@ -183,6 +183,12 @@
-      * other; the outcome; the next job; one inbox completion; wait for running calls; stuck.
-      */
-     run(drainJobs?: boolean): Stop;
-+    /**
-+     * Parks the active cell's frames when another session cell has a queued job, so a CPU-bound cell yields the VM to
-+     * its siblings at the next slice instead of holding the stack until it blocks, ends, or is cancelled. The parked
-+     * stack becomes a job of its own in the round-robin queue and runs again in a later slice.
-+     */
-+    private parkActiveCell;
-     private resumeBlocked;
-     /** Reports how host work handed over by a `host` stop ended. */
-     complete(id: number, completion: Completion): void;
+         const frame = this.frames[this.frames.length - 1];

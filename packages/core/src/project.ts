@@ -502,7 +502,11 @@ const layer = Layer.effect(
                   yield* db
                     .delete(WorktreeTable)
                     .where(
-                      and(inArray(WorktreeTable.directory, targetDirs), ne(WorktreeTable.project_id, item.projectID)),
+                      and(
+                        inArray(WorktreeTable.directory, targetDirs),
+                        ne(WorktreeTable.project_id, item.projectID),
+                        ne(WorktreeTable.project_id, ID.global),
+                      ),
                     )
                     .run()
                     .pipe(Effect.orDie)

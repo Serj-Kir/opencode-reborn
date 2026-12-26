@@ -991,7 +991,8 @@ describe.concurrent("Worktree", () => {
       const config = yield* Config.Test
       const projects = yield* Project.Service
       const global = yield* Global.Service
-      const worktrees = yield* fixtureWorktree()
+      const worktrees = yield* Worktree.Service
+      const strategies = yield* WorktreeStrategies.Service
       const linked = abs(path.join(input.root.path, "linked"))
       const nested = abs(path.join(linked, "src"))
       const home = abs(path.join(input.root.path, "home"))
@@ -1026,7 +1027,7 @@ describe.concurrent("Worktree", () => {
           Effect.provideService(Global.Service, { ...global, home }),
         )
         const name = `task-${item.mode}`
-        const created = yield* worktrees.create({ name })
+        const created = yield* worktrees.create({ projectID: project.id, name }, strategies)
         expect(created.directory).toBe(abs(path.join(item.base, name)))
       }
     }),

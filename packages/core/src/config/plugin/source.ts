@@ -41,7 +41,7 @@ export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const config = yield* Config.Service
-    const flags = yield* Flag.Service
+    const flags = Option.getOrUndefined(yield* Effect.serviceOption(Flag.Service))
     const watcher = yield* Watcher.Service
     const fs = yield* FSUtil.Service
     const location = yield* Location.Service
@@ -82,7 +82,8 @@ export const layer = Layer.effect(
     return Service.of({
       operations: Effect.fn("ConfigPluginSource.operations")(function* () {
         const entries = yield* config.entries()
-        const operations = yield* scan(fs, location, global.home, entries, yield* flags.enabled("plugin_options"))
+        const pluginOptions = flags === undefined ? false : yield* flags.enabled("plugin_options")
+        const operations = yield* scan(fs, location, global.home, entries, pluginOptions)
         yield* watchConfiguredSources(entries, operations)
         return operations
       }),
